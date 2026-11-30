@@ -8,23 +8,21 @@ class MLP(nn.Module):
         super(MLP, self).__init__()
         self.activation_fn = activation_fn
         self.output_fn = output_fn
+        self.dropout_prob = nn.Dropout(dropout_prob)
 
         # define layers
-        layers = []
-        for d in range(len(dim_layers) - 2):
-            layers.append(nn.Linear(dim_layers[d], dim_layers[d+1]))
-            layers.append(activation_fn)
-            layers.append(nn.Dropout(dropout_prob))
-
-        layers.append(nn.Linear(dim_layers[-2], dim_layers[-1]))
-        self.layers = nn.ModuleList(layers)
+        self.layers = nn.ModuleList([
+            nn.Linear(dim_layers[i], dim_layers[i + 1]) for i in range(len(dim_layers) - 1)
+        ])
 
     def forward(self, X):
         X = X.reshape(X.shape[0], -1)   # [B, 3, 64, 64] -> [B, 12288]
 
-        for i, layer in enumerate(self.layers):
+        for layer in self.layers[:-1]:
             X = layer(X)
-            if i < len(self.layers) - 1:
-                X = self.activation_fn(X)
+            X = self.activation_fn(X)
+            X = self.dropout_prob(X)
+
+        X = self.layers[-1](X)
 
         return self.output_fn(X, dim=1)

@@ -76,49 +76,129 @@ def val_score_fn(model):
 # test_accuracy = test_score_fn(mlp_0d, test_loader)
 # print (f"Test accuracy: {test_accuracy:.4f}")
 
-#---------------------------------------------- 2.2 ----------------------------------------------
 
+# ---------------------------------------------- 2.2 ----------------------------------------------
 
-mlp_0d_2 = MLP(dim_layers=[64*64*3, 10]) #where 0d stands for 0 hidden layers
-
-optimizers = [torch.optim.SGD(mlp_0d_2.parameters(), lr=0.01), 
-                torch.optim.Adam(mlp_0d_2.parameters(), lr=0.01),
-                  torch.optim.AdamW(mlp_0d_2.parameters(), lr=0.01)] 
-
+epochs = 20
+seeds = [0, 1, 2]
 results = []
-mean, std = [], []
+
+optimizers = ["SGD", "Adam", "AdamW"]
+schedulers = ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"]
 
 for opt in optimizers:
-    schedulers = [None, torch.optim.lr_scheduler.StepLR(opt, step_size=5, gamma=0.1),
-                    torch.optim.lr_scheduler.LinearLR(opt, start_factor=1.0, end_factor=0.1, total_iters=20),
-                        torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=20),
-                            torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(opt, T_0=20)]
 
     for sched in schedulers:
-        val_score = []
-        for seed in [0,1,2]:
+
+        val_scores = []
+
+        for seed in seeds:
+
             set_seed(seed)
 
-            optimizer = opt
-            scheduler = sched
+            model = MLP(
+                dim_layers=[12288, 256, 10],
+                activation_fn=F.relu,
+                dropout_prob=0.0
+            )
+
+            if opt == "SGD":
+                optimizer = torch.optim.SGD(
+                    model.parameters(), lr=0.01
+                )
+
+            elif opt == "Adam":
+                optimizer = torch.optim.Adam(
+                    model.parameters(), lr=0.001
+                )
+
+            elif opt == "AdamW":
+                optimizer = torch.optim.AdamW(
+                    model.parameters(), lr=0.001
+                )
+
+            if sched == "None":
+                scheduler = None
+
+            elif sched == "StepLR":
+                scheduler = torch.optim.lr_scheduler.StepLR(
+                    optimizer, step_size=5, gamma=0.1
+                )
+
+            elif sched == "LinearLR":
+                scheduler = torch.optim.lr_scheduler.LinearLR(
+                    optimizer, start_factor=1.0,
+                    end_factor=0.1, total_iters=epochs
+                )
+
+            elif sched == "Cosine":
+                scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+                    optimizer, T_max=epochs
+                )
+
+            elif sched == "WarmRestarts":
+                scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
+                    optimizer, T_0=epochs
+                )
 
             criterion = nn.NLLLoss()
 
-            # Train the model
-            history = train(mlp_0d_2, optimizer, loss_fn, train_loader, val_score_fn, epochs=20, scheduler=scheduler, patience=3)
+            history = train(
+                model,
+                optimizer,
+                loss_fn,
+                train_loader,
+                val_score_fn,
+                epochs=epochs,
+                scheduler=scheduler,
+                patience=3
+            )
 
-            # results.append(history["val_score"][-1]) # append the last validation score of the training history
-            val_score.append(history["val_score"][history["best_epoch"]])
+            best_val_accuracy = max(history["val_score"])
+            val_scores.append(best_val_accuracy)
 
-        mean.append(torch.tensor(val_score, dtype=torch.float32).mean())
-        std.append(torch.tensor(val_score, dtype=torch.float32).std())
+        scores = torch.tensor(val_scores)
 
-print (f"Mean: {mean}")
-print (f"Std: {std}")
+        results.append({
+            "optimizer": opt,
+            "scheduler": sched,
+            "mean": scores.mean().item(),
+            "std": scores.std().item()
+        })
+
+        print(
+            f"{opt:6s} | {sched:12s} | "
+            f"{scores.mean():.4f} ± {scores.std():.4f}"
+        )
 
 # Plot the training loss and validation score
 #plot_history(history)
 
 # Test accuracy of the best epoch model
-test_accuracy = test_score_fn(mlp_0d_2, test_loader)
-print (f"Test accuracy: {test_accuracy:.4f}")
+# test_scores = []
+
+# for seed in seeds:
+
+#     set_seed(seed)
+
+#     # Initialize the selected model
+#     # Initialize the selected optimizer
+#     # Initialize the selected scheduler
+
+#     history = train(
+#         model,
+#         optimizer,
+#         loss_fn,
+#         train_loader,
+#         val_score_fn,
+#         epochs=epochs,
+#         scheduler=scheduler,
+#         patience=3
+#     )
+
+#     test_accuracy = test_score_fn(model, test_loader)
+#     test_scores.append(test_accuracy)
+
+# test_scores = torch.tensor(test_scores)
+
+# print(f"Test accuracy: {test_scores.mean():.4f} ± {test_scores.std():.4f}")

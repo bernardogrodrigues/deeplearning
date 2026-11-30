@@ -6,15 +6,25 @@ from torch.utils.data import DataLoader
 
 def test_score_fn(model, test_loader):
     model.eval()
+
+    device = next(model.parameters()).device
+    model.to(device)
+
     correct = 0
     total = 0
     with torch.no_grad():
         for images, labels in test_loader:
+            images = images.to(device)
+            labels = labels.to(device)
+
             predictions = model(images)
             predicted_labels = torch.argmax(predictions, dim=1)
+
             correct += (predicted_labels == labels).sum().item()
             total += labels.size(0)
+
     accuracy = correct / total
+    
     return accuracy
 
 # Plot the training loss and validation score
