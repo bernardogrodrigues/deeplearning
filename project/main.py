@@ -78,7 +78,7 @@ def val_score_fn(model):
 
 
 # ---------------------------------------------- 2.2 ----------------------------------------------
-
+# EXPERIMENT WITH DIFFERENT OPTIMIZERS AND SCHEDULERS
 epochs = 20
 seeds = [0, 1, 2]
 results = []
@@ -170,7 +170,7 @@ criterion = nn.NLLLoss()
 # print(f"Scheduler: {best_sched}")
 # print(f"Validation accuracy: {best_result['mean']:.4f} ± {best_result['std']:.4f}")
 
-# Experiment with maximum epochs and early-stopping patience
+# EXPERIMENT WITH DIFFERENT MAX EPOCHS AND EARLY-STOPPING PATIENCE
 
 # epochs_options = [10, 20, 40]
 # patience_options = [3, 5, 7, 9]
@@ -247,7 +247,7 @@ criterion = nn.NLLLoss()
 #     f"± {best_training_result['std']:.4f}")
 
 
-# Evaluate the selected configuration on the test set
+# EVALUATE THE FINAL MODEL ON THE TEST SET
 test_scores = []
 histories = []
 
