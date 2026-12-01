@@ -41,3 +41,74 @@ def plot_history(history):
     ax2.set_ylim(0, 1)
     fig.legend(loc='center right', bbox_to_anchor=(0.9, 0.5))
     plt.show()
+
+
+def plot_learning_curves(histories):
+    import matplotlib.pyplot as plt
+    import torch
+
+    max_epochs = max(len(h["train_loss"]) for h in histories)
+
+    train_mean = []
+    train_std = []
+    val_mean = []
+    val_std = []
+
+    for epoch in range(max_epochs):
+        train_values = [
+            h["train_loss"][epoch]
+            for h in histories
+            if epoch < len(h["train_loss"])
+        ]
+
+        val_values = [
+            h["val_score"][epoch]
+            for h in histories
+            if epoch < len(h["val_score"])
+        ]
+
+        train_values = torch.tensor(train_values)
+        val_values = torch.tensor(val_values)
+
+        train_mean.append(train_values.mean().item())
+        val_mean.append(val_values.mean().item())
+
+        train_std.append(
+            train_values.std().item() if len(train_values) > 1 else 0.0
+        )
+        val_std.append(
+            val_values.std().item() if len(val_values) > 1 else 0.0
+        )
+
+    epochs = range(1, max_epochs + 1)
+
+    fig, ax1 = plt.subplots(figsize=(8, 5))
+    ax2 = ax1.twinx()
+
+    ax1.plot(epochs, train_mean, 'b-', label='Mean train loss')
+    ax1.fill_between(
+        epochs,
+        [m - s for m, s in zip(train_mean, train_std)],
+        [m + s for m, s in zip(train_mean, train_std)],
+        alpha=0.2
+    )
+
+    ax2.plot(epochs, val_mean, 'r-', label='Mean validation accuracy')
+    ax2.fill_between(
+        epochs,
+        [m - s for m, s in zip(val_mean, val_std)],
+        [m + s for m, s in zip(val_mean, val_std)],
+        alpha=0.2
+    )
+
+    ax1.set_xlabel('Epoch')
+    ax1.set_ylabel('Training loss')
+    ax2.set_ylabel('Validation accuracy')
+    ax2.set_ylim(0, 1)
+
+    ax1.legend(loc='upper left')
+    ax2.legend(loc='upper right')
+
+    plt.title('Learning curves (mean ± std over 3 seeds)')
+    plt.tight_layout()
+    plt.show()

@@ -8,7 +8,7 @@ from load_data import CLASSES, load_coco_dominant10
 from data import channel_stats, image_loaders
 from train import train, get_device, set_seed
 from models import MLP
-from utils import test_score_fn, plot_history
+from utils import test_score_fn, plot_history, plot_learning_curves
 
 data = load_coco_dominant10()
 
@@ -83,122 +83,211 @@ epochs = 20
 seeds = [0, 1, 2]
 results = []
 
-optimizers = ["SGD", "Adam", "AdamW"]
-schedulers = ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"]
+# optimizers = ["SGD", "Adam", "AdamW"]
+# schedulers = ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"]
 
-for opt in optimizers:
+criterion = nn.NLLLoss()
 
-    for sched in schedulers:
+# for opt in optimizers:
 
-        val_scores = []
+#     for sched in schedulers:
 
-        for seed in seeds:
+#         val_scores = []
 
-            set_seed(seed)
+#         for seed in seeds:
 
-            model = MLP(
-                dim_layers=[12288, 256, 10],
-                activation_fn=F.relu,
-                dropout_prob=0.0
-            )
+#             set_seed(seed)
 
-            if opt == "SGD":
-                optimizer = torch.optim.SGD(
-                    model.parameters(), lr=0.01
-                )
+#             model = MLP(
+#                 dim_layers=[64*64*3, 64*64, 10],
+#                 activation_fn=F.relu,
+#                 dropout_prob=0.0)
 
-            elif opt == "Adam":
-                optimizer = torch.optim.Adam(
-                    model.parameters(), lr=0.001
-                )
+#             if opt == "SGD":
+#                 optimizer = torch.optim.SGD(
+#                     model.parameters(), lr=0.01)
 
-            elif opt == "AdamW":
-                optimizer = torch.optim.AdamW(
-                    model.parameters(), lr=0.001
-                )
+#             elif opt == "Adam":
+#                 optimizer = torch.optim.Adam(
+#                     model.parameters(), lr=0.001)
 
-            if sched == "None":
-                scheduler = None
+#             elif opt == "AdamW":
+#                 optimizer = torch.optim.AdamW(
+#                     model.parameters(), lr=0.001)
 
-            elif sched == "StepLR":
-                scheduler = torch.optim.lr_scheduler.StepLR(
-                    optimizer, step_size=5, gamma=0.1
-                )
+#             if sched == "None":
+#                 scheduler = None
 
-            elif sched == "LinearLR":
-                scheduler = torch.optim.lr_scheduler.LinearLR(
-                    optimizer, start_factor=1.0,
-                    end_factor=0.1, total_iters=epochs
-                )
+#             elif sched == "StepLR":
+#                 scheduler = torch.optim.lr_scheduler.StepLR(
+#                     optimizer, step_size=5, gamma=0.1)
 
-            elif sched == "Cosine":
-                scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-                    optimizer, T_max=epochs
-                )
+#             elif sched == "LinearLR":
+#                 scheduler = torch.optim.lr_scheduler.LinearLR(
+#                     optimizer, start_factor=1.0,
+#                     end_factor=0.1, total_iters=epochs)
 
-            elif sched == "WarmRestarts":
-                scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
-                    optimizer, T_0=epochs
-                )
+#             elif sched == "Cosine":
+#                 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+#                     optimizer, T_max=epochs)
 
-            criterion = nn.NLLLoss()
+#             elif sched == "WarmRestarts":
+#                 scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
+#                     optimizer, T_0=epochs)
 
-            history = train(
-                model,
-                optimizer,
-                loss_fn,
-                train_loader,
-                val_score_fn,
-                epochs=epochs,
-                scheduler=scheduler,
-                patience=3
-            )
+#             history = train(
+#                 model,
+#                 optimizer,
+#                 loss_fn,
+#                 train_loader,
+#                 val_score_fn,
+#                 epochs=epochs,
+#                 scheduler=scheduler,
+#                 patience=3)
 
-            best_val_accuracy = max(history["val_score"])
-            val_scores.append(best_val_accuracy)
+#             best_val_accuracy = max(history["val_score"])
+#             val_scores.append(best_val_accuracy)
 
-        scores = torch.tensor(val_scores)
+#         scores = torch.tensor(val_scores)
 
-        results.append({
-            "optimizer": opt,
-            "scheduler": sched,
-            "mean": scores.mean().item(),
-            "std": scores.std().item()
-        })
+#         results.append({
+#             "optimizer": opt,
+#             "scheduler": sched,
+#             "mean": scores.mean().item(),
+#             "std": scores.std().item()})
 
-        print(
-            f"{opt:6s} | {sched:12s} | "
-            f"{scores.mean():.4f} ± {scores.std():.4f}"
-        )
+#         print(
+#             f"{opt:6s} | {sched:12s} | "
+#             f"{scores.mean():.4f} ± {scores.std():.4f}")
+# # Select the best configuration using mean validation accuracy
+# best_result = max(results, key=lambda x: x["mean"])
 
-# Plot the training loss and validation score
-#plot_history(history)
+# best_opt = best_result["optimizer"]
+# best_sched = best_result["scheduler"]
 
-# Test accuracy of the best epoch model
-# test_scores = []
+# print(f"\nBest configuration:")
+# print(f"Optimizer: {best_opt}")
+# print(f"Scheduler: {best_sched}")
+# print(f"Validation accuracy: {best_result['mean']:.4f} ± {best_result['std']:.4f}")
 
-# for seed in seeds:
+# Experiment with maximum epochs and early-stopping patience
 
-#     set_seed(seed)
+# epochs_options = [10, 20, 40]
+# patience_options = [3, 5, 7, 9]
 
-#     # Initialize the selected model
-#     # Initialize the selected optimizer
-#     # Initialize the selected scheduler
+# training_results = []
 
-#     history = train(
-#         model,
-#         optimizer,
-#         loss_fn,
-#         train_loader,
-#         val_score_fn,
-#         epochs=epochs,
-#         scheduler=scheduler,
-#         patience=3
-#     )
+# for max_epochs in epochs_options:
 
-#     test_accuracy = test_score_fn(model, test_loader)
-#     test_scores.append(test_accuracy)
+#     for patience in patience_options:
 
-# test_scores = torch.tensor(test_scores)
+#         val_scores = []
+#         training_lengths = []
 
-# print(f"Test accuracy: {test_scores.mean():.4f} ± {test_scores.std():.4f}")
+#         for seed in seeds:
+
+#             set_seed(seed)
+
+#             model = MLP(
+#                 dim_layers=[64*64*3, 64*4, 10],
+#                 activation_fn=F.relu,
+#                 dropout_prob=0.0)
+
+#             optimizer = torch.optim.SGD(
+#                 model.parameters(), lr=0.01)
+
+#             scheduler = torch.optim.lr_scheduler.StepLR(
+#                 optimizer, step_size=5, gamma=0.1)
+
+#             history = train(
+#                 model,
+#                 optimizer,
+#                 loss_fn,
+#                 train_loader,
+#                 val_score_fn,
+#                 epochs=max_epochs,
+#                 scheduler=scheduler,
+#                 patience=patience)
+
+#             val_scores.append(max(history["val_score"]))
+#             training_lengths.append(len(history["val_score"]))
+
+#         scores = torch.tensor(val_scores)
+
+#         training_results.append({
+#             "epochs": max_epochs,
+#             "patience": patience,
+#             "mean": scores.mean().item(),
+#             "std": scores.std().item(),
+#             "training_length": sum(training_lengths) / len(training_lengths)
+#         })
+
+#         print(
+#             f"Epochs: {max_epochs:2d} | "
+#             f"Patience: {patience} | "
+#             f"Validation accuracy: "
+#             f"{scores.mean():.4f} ± {scores.std():.4f} | "
+#             f"Average epochs trained: "
+#             f"{sum(training_lengths) / len(training_lengths):.1f}")
+
+# # Select the best combination using validation accuracy
+# best_training_result = max(
+#     training_results,
+#     key=lambda x: x["mean"])
+
+# best_epochs = best_training_result["epochs"]
+# best_patience = best_training_result["patience"]
+
+# print("\nSelected training configuration:")
+# print(f"Maximum epochs: {best_epochs}")
+# print(f"Early-stopping patience: {best_patience}")
+# print(
+#     f"Validation accuracy: "
+#     f"{best_training_result['mean']:.4f} "
+#     f"± {best_training_result['std']:.4f}")
+
+
+# Evaluate the selected configuration on the test set
+test_scores = []
+histories = []
+
+for seed in seeds:
+
+    set_seed(seed)
+
+    model = MLP(
+        dim_layers=[64*64*3, 64*4, 10],
+        activation_fn=F.relu,
+        dropout_prob=0.0)
+
+    best_optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+    best_scheduler = torch.optim.lr_scheduler.StepLR(best_optimizer, step_size=5, gamma=0.1)
+    best_epochs = 20
+    best_patience = 5
+
+    history = train(
+        model,
+        best_optimizer,
+        loss_fn,
+        train_loader,
+        val_score_fn,
+        epochs=best_epochs,
+        scheduler=best_scheduler,
+        patience=best_patience)
+
+    histories.append(history)
+
+    # train() restores the best validation checkpoint
+    test_accuracy = test_score_fn(model, test_loader)
+    test_scores.append(test_accuracy)
+
+
+# Final test results
+test_scores = torch.tensor(test_scores)
+
+print(
+    f"Test accuracy: {test_scores.mean():.4f} "
+    f"± {test_scores.std():.4f}")
+
+# Mean learning curves over the three seeds
+plot_learning_curves(histories)
