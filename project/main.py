@@ -79,7 +79,7 @@ def val_score_fn(model):
 
 # ---------------------------------------------- 2.2 ----------------------------------------------
 # EXPERIMENT WITH DIFFERENT OPTIMIZERS AND SCHEDULERS
-epochs = 20
+# epochs = 20
 seeds = [0, 1, 2]
 # results = []
 
@@ -159,6 +159,7 @@ criterion = nn.NLLLoss()
 #         print(
 #             f"{opt:6s} | {sched:12s} | "
 #             f"{scores.mean():.4f} ± {scores.std():.4f}")
+        
 # # Select the best configuration using mean validation accuracy
 # best_result = max(results, key=lambda x: x["mean"])
 
@@ -196,8 +197,9 @@ criterion = nn.NLLLoss()
 #             optimizer = torch.optim.SGD(
 #                 model.parameters(), lr=0.01)
 
-#             scheduler = torch.optim.lr_scheduler.StepLR(
-#                 optimizer, step_size=5, gamma=0.1)
+#             scheduler = torch.optim.lr_scheduler.LinearLR(
+#                 optimizer, start_factor=1.0,
+#                     end_factor=0.1, total_iters=epochs)
 
 #             history = train(
 #                 model,
@@ -261,7 +263,7 @@ criterion = nn.NLLLoss()
 #         dropout_prob=0.0)
 
 #     best_optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
-#     best_scheduler = torch.optim.lr_scheduler.StepLR(best_optimizer, step_size=5, gamma=0.1)
+#     best_scheduler = torch.optim.lr_scheduler.LinearLR(best_optimizer, start_factor=1.0, end_factor=0.1, total_iters=20)
 #     best_epochs = 20
 #     best_patience = 5
 
@@ -315,7 +317,7 @@ criterion = nn.NLLLoss()
 #             dropout_prob=0.0)
 
 #         best_optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
-#         best_scheduler = torch.optim.lr_scheduler.StepLR(best_optimizer, step_size=5, gamma=0.1)
+#         best_scheduler = torch.optim.lr_scheduler.LinearLR(best_optimizer, start_factor=1.0, end_factor=0.1, total_iters=20)
 #         best_epochs = 20
 #         best_patience = 5
 
@@ -350,7 +352,7 @@ criterion = nn.NLLLoss()
 # print(f"Depth: {best_result['depth']}")
 
 # WIDTH EXPERIMENT
-widths = [4,16,32,64,128]
+widths = [4,8,16,32,64]
 results = []
 histories = []
 
@@ -371,7 +373,7 @@ for w in widths:
             dropout_prob=0.0)
 
         best_optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
-        best_scheduler = torch.optim.lr_scheduler.StepLR(best_optimizer, step_size=5, gamma=0.1)
+        best_scheduler = torch.optim.lr_scheduler.LinearLR(best_optimizer, start_factor=1.0, end_factor=0.1, total_iters=20)
         best_epochs = 20
         best_patience = 5
 
