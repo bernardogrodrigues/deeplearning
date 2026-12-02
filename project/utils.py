@@ -7,19 +7,16 @@ from metrics import accuracy
 
 def test_score_fn(model, test_loader):
     model.eval()
-
     device = next(model.parameters()).device
-    model.to(device)
 
+    all_preds, all_labels = [], []
     with torch.no_grad():
         for images, labels in test_loader:
-            images = images.to(device)
-            labels = labels.to(device)
+            preds = model(images.to(device)).argmax(dim=1)
+            all_preds.append(preds)
+            all_labels.append(labels.to(device))
 
-            predictions = model(images)
-            predicted_labels = torch.argmax(predictions, dim=1)
-
-    return accuracy(predicted_labels, labels)
+    return accuracy(torch.cat(all_preds), torch.cat(all_labels))
 
 # Plot the training loss and validation score
 def plot_history(histories):

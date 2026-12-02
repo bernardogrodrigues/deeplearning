@@ -172,5 +172,4 @@ if __name__ == "__main__":
     # sweep("width", [2, 3, 4, 5, 6])
     # sweep("lr", [0.001, 0.005, 0.01, 0.05, 0.1, 0.5])
     # sweep("dropout", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5])
-    # ex_2_3_final()                                # 2.3: config final
-    print(len(val_loader.dataset), len(train_loader.dataset))
+    # ex_2_3_final()
