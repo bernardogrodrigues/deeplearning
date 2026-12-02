@@ -93,7 +93,7 @@ def plot_learning_curves(histories):
         alpha=0.2
     )
 
-    ax2.plot(epochs, val_mean, 'r-', label='Mean validation accuracy')
+    ax2.plot(epochs, val_mean, 'r-', label='Mean test accuracy')
     ax2.fill_between(
         epochs,
         [m - s for m, s in zip(val_mean, val_std)],
@@ -103,7 +103,7 @@ def plot_learning_curves(histories):
 
     ax1.set_xlabel('Epoch')
     ax1.set_ylabel('Training loss')
-    ax2.set_ylabel('Validation accuracy')
+    ax2.set_ylabel('Test accuracy')
     ax2.set_ylim(0, 1)
 
     ax1.legend(loc='upper left')
