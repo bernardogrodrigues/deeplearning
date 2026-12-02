@@ -144,9 +144,9 @@ def ex_2_2_opt_sched():
 
 
 def ex_2_2_epochs_patience():
-    for epochs in [10, 20, 40]:
+    for epochs in [20, 30, 40, 50]:
         print(f"epochs={epochs}")
-        sweep("patience", [3, 5, 7, 9], epochs=epochs)
+        sweep("patience", [3, 5, 7, 9, 11, 13, 15, 17, 19], epochs=epochs)
 
 def ex_2_3_final():
     model = final(depth=1, width=5, lr=0.005, dropout=0)  # final config
@@ -161,15 +161,16 @@ def ex_2_3_final():
     print(per_class_acc)
 
 
-# Run the necessary configuration
+# ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
     # ex_2_1()
     # data_info()
     # ex_2_2_opt_sched()
-    # ex_2_2_epochs_patience()
+    ex_2_2_epochs_patience()
     # final()                                    # 2.2: config por defeito
     # sweep("depth", [1, 2, 3, 4, 5])
     # sweep("width", [2, 3, 4, 5, 6])
     # sweep("lr", [0.001, 0.005, 0.01, 0.05, 0.1, 0.5])
     # sweep("dropout", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5])
-    ex_2_3_final()                                # 2.3: config final
+    # ex_2_3_final()                                # 2.3: config final
+    print(len(val_loader.dataset), len(train_loader.dataset))
