@@ -41,7 +41,7 @@ def val_score_fn(model):
 def make_scheduler(optimizer, name, epochs):
     S = torch.optim.lr_scheduler
     if name == "StepLR":
-        return S.StepLR(optimizer, step_size=5, gamma=0.1)
+        return S.StepLR(optimizer, step_size=10, gamma=0.3)
     if name == "LinearLR":
         return S.LinearLR(optimizer, start_factor=1.0, end_factor=0.1, total_iters=epochs)
     if name == "Cosine":
@@ -86,6 +86,7 @@ def sweep(param, values, **fixed):
         if mean_score > best_mean:
             best_value, best_mean = v, mean_score
     print(f"Melhor {param}: {best_value}\n")
+    return best_value
 
 
 def final(**cfg):
@@ -136,12 +137,18 @@ def ex_2_1():
     print(f"Test accuracy: {test_score_fn(model, test_loader):.4f}")
 
 
-def ex_2_2_opt_sched():
-    for opt in ["SGD", "Adam", "AdamW"]:
-        print(opt)
-        sweep("sched", ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"],
-              opt=opt)
+# def ex_2_2_opt_sched():
+#     for opt in ["SGD", "Adam", "AdamW"]:
+#         print(opt)
+#         sweep("sched", ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"],
+#               opt=opt)
 
+def ex_2_2_opt_sched():
+    LR = {"SGD": 0.01, "Adam": 1e-4, "AdamW": 1e-4}
+    SCHEDS = ["None", "StepLR", "Cosine", "LinearLR"]
+    for opt, lr in LR.items():
+        print(f"{opt} (lr={lr})")
+        sweep("sched", SCHEDS, opt=opt, lr=lr)
 
 def ex_2_2_epochs_patience():
     for epochs in [20, 30, 40, 50]:
