@@ -140,7 +140,7 @@ def ex_2_2_opt_sched():
     for opt in ["SGD", "Adam", "AdamW"]:
         print(opt)
         sweep("sched", ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"],
-              opt=opt, patience=3)
+              opt=opt)
 
 
 def ex_2_2_epochs_patience():
@@ -163,10 +163,10 @@ def ex_2_3_final():
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
-    # ex_2_1()
     # data_info()
-    # ex_2_2_opt_sched()
-    ex_2_2_epochs_patience()
+    #ex_2_1()
+    ex_2_2_opt_sched()
+    #ex_2_2_epochs_patience()
     # final()                                    # 2.2: config por defeito
     # sweep("depth", [1, 2, 3, 4, 5])
     # sweep("width", [2, 3, 4, 5, 6])
