@@ -8,8 +8,8 @@ from load_data import CLASSES, load_coco_dominant10
 from data import channel_stats, image_loaders
 from train import train, get_device, set_seed
 from models import MLP, CNN
-from utils import predict_all, test_score_fn, plot_history
-from metrics import accuracy, confusion_matrix, per_class_accuracy, n_params
+from utils import predict_all, test_score_fn, plot_history, n_params
+from metrics import accuracy, confusion_matrix, per_class_accuracy
 
 SEEDS = [0, 1, 2]
 criterion = nn.NLLLoss()
@@ -104,7 +104,7 @@ def final(test=True, **cfg):
     _, test_scores, histories, models = run(test=test, **cfg)
     print(f"Test accuracy: {fmt(test_scores)}")
     plot_history(histories)
-    return models[0]  # Return the model from the first seed
+    return models  # Return the models from all seeds
 
 def get_confusion_matrix(model, loader):
     p, y = predict_all(model, loader)
@@ -140,16 +140,24 @@ def shift_images(x, s):
 PERM_SEED = 0                                    # seed da permutação (diz no relatório)
 PERM = torch.randperm(64 * 64, generator=torch.Generator().manual_seed(PERM_SEED))
 
-
 def permute_images(x, perm):
     shape = x.shape                                # (B, 12288) ou (B, 3, 64, 64)
     x = x.reshape(-1, 3, 64 * 64)[:, :, perm.to(x.device)]   # mesma perm nos 3 canais
     return x.reshape(shape)
 
+def compare_params():
+    models = {
+        "Linear": MLP([64 * 64 * 3, 10]),
+        "MLP":    MLP([64 * 64 * 3, 64 * 3, 10]),
+        "CNN":    CNN(),
+    }
+    for name, m in models.items():
+        print(f"{name:7s} | {n_params(m):>10,d}")
+
 # ------------------------------- EXERCISES -------------------------------
 def ex_2_1():
     _, test_scores, histories, models = run(depth=0, lr=0.001, epochs=20, patience=20, test=True)
-    print(f"Linear | test accuracy: {fmt(test_scores)} | params: {n_params(models[0])}")
+    print(f"Linear | test accuracy: {fmt(test_scores)}")
     plot_history(histories)
     return models[0]          # seed 0, para o show_weights
 
@@ -165,22 +173,25 @@ def ex_2_2_epochs_patience():
         sweep("patience", [3, 5, 7, 9, 11, 13, 15, 17, 19], epochs=epochs)
 
 def ex_2_3_final():
-    model = final(test=True, depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)  # final config
+    _, test_scores, histories, models = run(test=True, depth=1, width=3, lr=0.001,
+                                            dropout=0, epochs=30, patience=9)
+    print(f"MLP | test accuracy: {fmt(test_scores)}")
+    plot_history(histories)
 
-    print("Confusion Matrix:")
-    cm = get_confusion_matrix(model, test_loader)   
-    print(cm)
+    model = models[0]                                   # seed 0
 
-    print("Per-Class Accuracy:")
-    per_class_acc = get_per_class_accuracy(model, test_loader)
-    print(per_class_acc)
+    print("Confusion Matrix (seed 0):")
+    print(get_confusion_matrix(model, test_loader))
+
+    print("Per-Class Accuracy (seed 0):")
+    print(get_per_class_accuracy(model, test_loader))
 
 def ex_2_4_weights(n_hidden=15):
     linear = ex_2_1()                                   # linear, seed 0
     show_weights(linear, CLASSES, path="linear_templates.png")
 
     mlp = final(test=False, depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)  # MLP, seed 0
-    show_weights(mlp, [f"h{i}" for i in range(n_hidden)], n=n_hidden, path="mlp_hidden.png")
+    show_weights(mlp[0], [f"h{i}" for i in range(n_hidden)], n=n_hidden, path="mlp_hidden.png")
 
 def ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16)):
     _, _, _, models = run(depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)
@@ -208,7 +219,15 @@ def ex_2_4_permutation():
     print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
     plot_history(histories)
 
+def ex_2_5_cnn():
+    val_scores, test_scores, histories, models = run(model_type="cnn", opt='Adam', test=True,
+                                            lr=0.0005, dropout=0.0, epochs=50, patience=10)
+    print(f"CNN | test accuracy: {fmt(test_scores)}")
+    plot_history(histories)
 
+    #print(f"validation accuracy: {fmt(val_scores)}")
+
+    return models
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
@@ -216,7 +235,7 @@ if __name__ == "__main__":
     # ex_2_1()
     # ex_2_2_opt_sched()
     # ex_2_2_epochs_patience()
-    #final(epochs=30, patience=9)                           # 2.2: final config for 2.2
+    # final(epochs=30, patience=9)                           # 2.2: final config for 2.2
     # sweep("depth", [1, 2, 3, 4, 5], epochs=30, patience=9)  # 2.3: vary depth
     # sweep("width", [2, 3, 4, 5, 6], epochs=30, patience=9)    # 2.3: vary width
     # sweep("lr", [0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5], epochs=30, patience=9)  # 2.3: vary learning rate
@@ -225,3 +244,5 @@ if __name__ == "__main__":
     # ex_2_4_weights(n_hidden=15)  # 2.4: show weights of linear and MLP models
     # ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.4: test robustness to shifts
     # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation
+    #compare_params()
+    #ex_2_5_cnn()  # 2.5: train and evaluate CNN
