@@ -5,18 +5,18 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from metrics import accuracy
 
-def test_score_fn(model, test_loader):
+def predict_all(model, test_loader):
     model.eval()
     device = next(model.parameters()).device
+    preds, ys = [], []
+    for x, y in test_loader:
+        preds.append(model(x.to(device)).argmax(dim=1).cpu())
+        ys.append(y)
+    return torch.cat(preds), torch.cat(ys)
 
-    all_preds, all_labels = [], []
-    with torch.no_grad():
-        for images, labels in test_loader:
-            preds = model(images.to(device)).argmax(dim=1)
-            all_preds.append(preds)
-            all_labels.append(labels.to(device))
-
-    return accuracy(torch.cat(all_preds), torch.cat(all_labels))
+def test_score_fn(model, test_loader):
+    predicts, labels = predict_all(model, test_loader)
+    return accuracy(predicts, labels)
 
 # Plot the training loss and validation score
 def plot_history(histories):

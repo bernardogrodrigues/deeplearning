@@ -6,7 +6,7 @@ from load_data import CLASSES, load_coco_dominant10
 from data import channel_stats, image_loaders
 from train import train, get_device, set_seed
 from models import MLP
-from utils import test_score_fn, plot_history
+from utils import predict_all, test_score_fn, plot_history
 from metrics import confusion_matrix, per_class_accuracy
 
 SEEDS = [0, 1, 2]
@@ -95,37 +95,13 @@ def final(**cfg):
     plot_history(histories)
     return model
 
-def get_confusion_matrix(model, test_loader):
-    model.eval()
+def get_confusion_matrix(model, loader):
+    p, y = predict_all(model, loader)
+    return confusion_matrix(p, y, num_classes=len(CLASSES))
 
-    device = next(model.parameters()).device
-    model.to(device)
-
-    with torch.no_grad():
-        for images, labels in test_loader:
-            images = images.to(device)
-            labels = labels.to(device)
-
-            predictions = model(images)
-            predicted_labels = torch.argmax(predictions, dim=1)
-
-    return confusion_matrix(predicted_labels, labels, num_classes=len(CLASSES))
-
-def get_per_class_accuracy(model, test_loader):
-    model.eval()
-
-    device = next(model.parameters()).device
-    model.to(device)
-
-    with torch.no_grad():
-        for images, labels in test_loader:
-            images = images.to(device)
-            labels = labels.to(device)
-
-            predictions = model(images)
-            predicted_labels = torch.argmax(predictions, dim=1)
-
-    return per_class_accuracy(predicted_labels, labels, num_classes=len(CLASSES))
+def get_per_class_accuracy(model, loader):
+    p, y = predict_all(model, loader)
+    return per_class_accuracy(p, y, num_classes=len(CLASSES))
 
 # ------------------------------- EXERCISES -------------------------------
 def ex_2_1():
@@ -149,8 +125,7 @@ def ex_2_2_epochs_patience():
         sweep("patience", [3, 5, 7, 9, 11, 13, 15, 17, 19], epochs=epochs)
 
 def ex_2_3_final():
-    model = final(depth=1, width=5, lr=0.005, dropout=0)  # final config
-    print("Test accuracy:", test_score_fn(model, test_loader))
+    model = final(depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)  # final config
 
     print("Confusion Matrix:")
     cm = get_confusion_matrix(model, test_loader)   
@@ -164,12 +139,12 @@ def ex_2_3_final():
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
     # data_info()
-    #ex_2_1()
-    #ex_2_2_opt_sched()
-    ex_2_2_epochs_patience()
-    # final()                                    # 2.2: config por defeito
-    # sweep("depth", [1, 2, 3, 4, 5])
-    # sweep("width", [2, 3, 4, 5, 6])
-    # sweep("lr", [0.001, 0.005, 0.01, 0.05, 0.1, 0.5])
-    # sweep("dropout", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5])
-    # ex_2_3_final()
+    # ex_2_1()
+    # ex_2_2_opt_sched()
+    # ex_2_2_epochs_patience()
+    #final(epochs=30, patience=9)                           # 2.2: final config for 2.2
+    # sweep("depth", [1, 2, 3, 4, 5], epochs=30, patience=9)  # 2.3: vary depth
+    # sweep("width", [2, 3, 4, 5, 6], epochs=30, patience=9)    # 2.3: vary width
+    # sweep("lr", [0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5], epochs=30, patience=9)  # 2.3: vary learning rate
+    # sweep("dropout", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5], epochs=30, patience=9)  # 2.3: vary dropout
+    ex_2_3_final()
