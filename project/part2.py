@@ -56,7 +56,7 @@ def fmt(scores):
     return f"{t.mean():.4f} ± {t.std():.4f}"
 
 
-def run(depth=1, width=3, lr=0.01, dropout=0.0, opt="SGD", sched="LinearLR",
+def run(depth=1, width=3, lr=0.001, dropout=0.0, opt="SGD", sched="None",
         epochs=20, patience=5, test=False):
     """Treina nas 3 seeds. Os argumentos são a config por defeito; muda só o que queres variar.
     width: cada camada escondida tem 64*width neurónios."""
@@ -131,24 +131,17 @@ def get_per_class_accuracy(model, test_loader):
 def ex_2_1():
     set_seed(0)
     model = MLP([64 * 64 * 3, 10])  # no hidden layers, no dropout
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+    optimizer = torch.optim.SGD(model.parameters(), lr=1e-3) # default value of lr=0.001
     history = train(model, optimizer, loss_fn, train_loader, val_score_fn, epochs=20)
     plot_history(history)
     print(f"Test accuracy: {test_score_fn(model, test_loader):.4f}")
 
 
-# def ex_2_2_opt_sched():
-#     for opt in ["SGD", "Adam", "AdamW"]:
-#         print(opt)
-#         sweep("sched", ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"],
-#               opt=opt)
-
 def ex_2_2_opt_sched():
-    LR = {"SGD": 0.01, "Adam": 1e-4, "AdamW": 1e-4}
-    SCHEDS = ["None", "StepLR", "Cosine", "LinearLR"]
-    for opt, lr in LR.items():
-        print(f"{opt} (lr={lr})")
-        sweep("sched", SCHEDS, opt=opt, lr=lr)
+    for opt in ["SGD", "Adam", "AdamW"]:
+        print(opt)
+        sweep("sched", ["None", "StepLR", "LinearLR", "Cosine", "WarmRestarts"],
+              opt=opt)
 
 def ex_2_2_epochs_patience():
     for epochs in [20, 30, 40, 50]:
@@ -172,8 +165,8 @@ def ex_2_3_final():
 if __name__ == "__main__":
     # data_info()
     #ex_2_1()
-    ex_2_2_opt_sched()
-    #ex_2_2_epochs_patience()
+    #ex_2_2_opt_sched()
+    ex_2_2_epochs_patience()
     # final()                                    # 2.2: config por defeito
     # sweep("depth", [1, 2, 3, 4, 5])
     # sweep("width", [2, 3, 4, 5, 6])
