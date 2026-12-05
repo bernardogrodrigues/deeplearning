@@ -5,17 +5,21 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from metrics import accuracy
 
-def predict_all(model, test_loader):
+def predict_all(model, test_loader, transform=None):
     model.eval()
     device = next(model.parameters()).device
     preds, ys = [], []
-    for x, y in test_loader:
-        preds.append(model(x.to(device)).argmax(dim=1).cpu())
-        ys.append(y)
+    with torch.no_grad():
+        for x, y in test_loader:
+            x = x.to(device)
+            if transform is not None:
+                x = transform(x)
+            preds.append(model(x).argmax(dim=1).cpu())
+            ys.append(y)
     return torch.cat(preds), torch.cat(ys)
 
-def test_score_fn(model, test_loader):
-    predicts, labels = predict_all(model, test_loader)
+def test_score_fn(model, test_loader, transform=None):
+    predicts, labels = predict_all(model, test_loader, transform=transform)
     return accuracy(predicts, labels)
 
 # Plot the training loss and validation score
@@ -48,3 +52,6 @@ def plot_history(histories):
     if len(histories) > 1:
         plt.title(f"Mean ± std over {len(histories)} seeds")
     plt.show()
+
+def n_params(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)

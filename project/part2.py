@@ -1,3 +1,5 @@
+import matplotlib.pyplot as plt
+
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -5,9 +7,9 @@ import torch.nn.functional as F
 from load_data import CLASSES, load_coco_dominant10
 from data import channel_stats, image_loaders
 from train import train, get_device, set_seed
-from models import MLP
+from models import MLP, CNN
 from utils import predict_all, test_score_fn, plot_history
-from metrics import confusion_matrix, per_class_accuracy
+from metrics import accuracy, confusion_matrix, per_class_accuracy, n_params
 
 SEEDS = [0, 1, 2]
 criterion = nn.NLLLoss()
@@ -29,13 +31,18 @@ def data_info():
 
 
 # ------------------------------- BASE -------------------------------
+
+TRANSFORM = None                                 
+
 def loss_fn(model, batch):
     images, labels = batch
+    if TRANSFORM is not None:
+        images = TRANSFORM(images)
     return criterion(model(images), labels)
 
 
 def val_score_fn(model):
-    return test_score_fn(model, val_loader)
+    return test_score_fn(model, val_loader, TRANSFORM)
 
 
 def make_scheduler(optimizer, name, epochs):
@@ -57,13 +64,16 @@ def fmt(scores):
 
 
 def run(depth=1, width=3, lr=0.001, dropout=0.0, opt="SGD", sched="None",
-        epochs=20, patience=5, test=False):
+        epochs=20, patience=5, test=False, model_type="MLP"):
     """Treina nas 3 seeds. Os argumentos são a config por defeito; muda só o que queres variar.
     width: cada camada escondida tem 64*width neurónios."""
-    val_scores, test_scores, histories = [], [], []
+    val_scores, test_scores, histories, models = [], [], [], []
     for seed in SEEDS:
         set_seed(seed)
-        model = MLP([64 * 64 * 3] + [64 * width] * depth + [10],
+        if model_type == "cnn":
+            model = CNN(dropout=dropout)
+        else:
+            model = MLP([64 * 64 * 3] + [64 * width] * depth + [10],
                     activation_fn=F.relu, dropout_prob=dropout)
         optimizer = getattr(torch.optim, opt)(model.parameters(), lr=lr)
         scheduler = make_scheduler(optimizer, sched, epochs)
@@ -71,9 +81,10 @@ def run(depth=1, width=3, lr=0.001, dropout=0.0, opt="SGD", sched="None",
                         epochs=epochs, scheduler=scheduler, patience=patience, verbose=test)
         histories.append(history)
         val_scores.append(max(history["val_score"]))
+        models.append(model)
         if test:
-            test_scores.append(test_score_fn(model, test_loader))
-    return val_scores, test_scores, histories, model
+            test_scores.append(test_score_fn(model, test_loader, TRANSFORM))
+    return val_scores, test_scores, histories, models
 
 
 def sweep(param, values, **fixed):
@@ -89,11 +100,11 @@ def sweep(param, values, **fixed):
     return best_value
 
 
-def final(**cfg):
-    _, test_scores, histories, model = run(test=True, **cfg)
+def final(test=True, **cfg):
+    _, test_scores, histories, models = run(test=test, **cfg)
     print(f"Test accuracy: {fmt(test_scores)}")
     plot_history(histories)
-    return model
+    return models[0]  # Return the model from the first seed
 
 def get_confusion_matrix(model, loader):
     p, y = predict_all(model, loader)
@@ -103,15 +114,44 @@ def get_per_class_accuracy(model, loader):
     p, y = predict_all(model, loader)
     return per_class_accuracy(p, y, num_classes=len(CLASSES))
 
+
+def show_weights(model, titles, n=None, path=None):
+    W = next(p for p in model.parameters() if p.ndim == 2).detach().cpu()  # 1.ª camada
+    W = W[:n].view(-1, 3, 64, 64)
+    W = (W - W.min()) / (W.max() - W.min())                                # para [0, 1]
+    rows = len(W) // 5 + (len(W) % 5 > 0)
+    fig, axes = plt.subplots(rows, 5, figsize=(10, 2.3 * rows))
+    for ax in axes.flat:
+        ax.axis("off")
+    for ax, w, t in zip(axes.flat, W, titles):
+        ax.imshow(w.permute(1, 2, 0))
+        ax.set_title(t, fontsize=9)
+    if path:
+        plt.savefig(path, dpi=150, bbox_inches="tight")
+    plt.show()
+
+def shift_images(x, s):
+    """Desloca s pixels na horizontal. Aceita (B, 12288) ou (B, 3, 64, 64)."""
+    shape = x.shape
+    x = x.view(-1, 3, 64, 64)
+    x = torch.roll(x, shifts=s, dims=3)          # o que sai de um lado entra no out
+    return x.view(shape)
+
+PERM_SEED = 0                                    # seed da permutação (diz no relatório)
+PERM = torch.randperm(64 * 64, generator=torch.Generator().manual_seed(PERM_SEED))
+
+
+def permute_images(x, perm):
+    shape = x.shape                                # (B, 12288) ou (B, 3, 64, 64)
+    x = x.reshape(-1, 3, 64 * 64)[:, :, perm.to(x.device)]   # mesma perm nos 3 canais
+    return x.reshape(shape)
+
 # ------------------------------- EXERCISES -------------------------------
 def ex_2_1():
-    set_seed(0)
-    model = MLP([64 * 64 * 3, 10])  # no hidden layers, no dropout
-    optimizer = torch.optim.SGD(model.parameters(), lr=1e-3) # default value of lr=0.001
-    history = train(model, optimizer, loss_fn, train_loader, val_score_fn, epochs=20)
-    plot_history(history)
-    print(f"Test accuracy: {test_score_fn(model, test_loader):.4f}")
-
+    _, test_scores, histories, models = run(depth=0, lr=0.001, epochs=20, patience=20, test=True)
+    print(f"Linear | test accuracy: {fmt(test_scores)} | params: {n_params(models[0])}")
+    plot_history(histories)
+    return models[0]          # seed 0, para o show_weights
 
 def ex_2_2_opt_sched():
     for opt in ["SGD", "Adam", "AdamW"]:
@@ -125,7 +165,7 @@ def ex_2_2_epochs_patience():
         sweep("patience", [3, 5, 7, 9, 11, 13, 15, 17, 19], epochs=epochs)
 
 def ex_2_3_final():
-    model = final(depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)  # final config
+    model = final(test=True, depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)  # final config
 
     print("Confusion Matrix:")
     cm = get_confusion_matrix(model, test_loader)   
@@ -134,6 +174,40 @@ def ex_2_3_final():
     print("Per-Class Accuracy:")
     per_class_acc = get_per_class_accuracy(model, test_loader)
     print(per_class_acc)
+
+def ex_2_4_weights(n_hidden=15):
+    linear = ex_2_1()                                   # linear, seed 0
+    show_weights(linear, CLASSES, path="linear_templates.png")
+
+    mlp = final(test=False, depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)  # MLP, seed 0
+    show_weights(mlp, [f"h{i}" for i in range(n_hidden)], n=n_hidden, path="mlp_hidden.png")
+
+def ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16)):
+    _, _, _, models = run(depth=1, width=3, lr=0.001, dropout=0, epochs=30, patience=9)
+    res = torch.tensor([[float(test_score_fn(m, test_loader, lambda x: shift_images(x, s)))
+                         for s in shifts] for m in models])
+    mean, sd = res.mean(0), res.std(0)
+    for s, m, d in zip(shifts, mean, sd):
+        print(f"shift={s:2d} | {m:.4f} ± {d:.4f}")
+
+    plt.errorbar(shifts, mean, yerr=sd, marker="o", capsize=3)
+    plt.xlabel("Shift (pixels)")
+    plt.ylabel("Test accuracy")
+    plt.savefig("shift_mlp.png", dpi=150, bbox_inches="tight")
+    plt.show()
+
+
+def ex_2_4_permutation():
+    global TRANSFORM
+    TRANSFORM = lambda x: permute_images(x, PERM)
+    try:
+        _, test_scores, histories, _ = run(test=True, depth=1, width=3, lr=0.001,
+                                           dropout=0, epochs=30, patience=9)
+    finally:
+        TRANSFORM = None                           # repõe, mesmo que dê erro
+    print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
+    plot_history(histories)
+
 
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
@@ -147,4 +221,7 @@ if __name__ == "__main__":
     # sweep("width", [2, 3, 4, 5, 6], epochs=30, patience=9)    # 2.3: vary width
     # sweep("lr", [0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5], epochs=30, patience=9)  # 2.3: vary learning rate
     # sweep("dropout", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5], epochs=30, patience=9)  # 2.3: vary dropout
-    ex_2_3_final()
+    # ex_2_3_final()
+    # ex_2_4_weights(n_hidden=15)  # 2.4: show weights of linear and MLP models
+    # ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.4: test robustness to shifts
+    # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation

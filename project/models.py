@@ -26,3 +26,20 @@ class MLP(nn.Module):
         X = self.layers[-1](X)
 
         return self.output_fn(X, dim=1)
+
+class CNN(nn.Module):
+    def __init__(self, dropout=0.0):
+        super().__init__()
+        self.conv1 = nn.Conv2d(3, 10, kernel_size=5)      # 64 -> 60
+        self.conv2 = nn.Conv2d(10, 20, kernel_size=5)     # 30 -> 26
+        self.drop = nn.Dropout2d(dropout)
+        self.fc1 = nn.Linear(20 * 13 * 13, 50)            # 26 -> 13 com o pooling
+        self.fc2 = nn.Linear(50, 10)
+
+    def forward(self, x):
+        x = x.reshape(-1, 3, 64, 64)                      # input (B, 12288) ou 4D (B, 3, 64, 64)
+        x = F.relu(F.max_pool2d(self.conv1(x), 2))        # 64 -> 60 -> 30
+        x = self.drop(x)                                    
+        x = F.relu(F.max_pool2d(self.drop(self.conv2(x)), 2))   # 30 -> 26 -> 13
+        x = F.relu(self.fc1(x.flatten(1)))                      # 13*13*20 -> 50
+        return F.log_softmax(self.fc2(x), dim=1)                # 50 -> 10
