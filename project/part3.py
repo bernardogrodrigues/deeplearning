@@ -54,8 +54,6 @@ def part3_1():
     unk_val_tokens = 0
 
     for _, captions in val_loader:
-        # captions hat die Form (batch_size, max_seq_len)
-        # <pad>, <bos> und <eos> ausmaskieren, damit nur echte Wort-Tokens gezählt werden
         content_mask = (captions != pad_idx) & (captions != bos_idx) & (captions != eos_idx)
         total_val_tokens += content_mask.sum().item()
         unk_val_tokens += (captions == unk_idx).sum().item()
@@ -65,14 +63,11 @@ def part3_1():
 
     train_lengths_list = []
     for _, captions in train_loader:
-        # Pro Zeile (Caption) alle Tokens zählen, die kein <pad> sind
-        batch_lengths = (captions != pad_idx).sum(dim=1)
+        batch_lengths = (captions != pad_idx).sum(dim=1) # count everthing thats not padding
         train_lengths_list.append(batch_lengths)
 
-    # Alle Batches zu einem 1D-Float-Tensor zusammenfügen -> das ist train_lengths
-    train_lengths = torch.cat(train_lengths_list).to(torch.float32)
+    train_lengths = torch.cat(train_lengths_list).to(torch.float32) # everything as one 1D tensor
 
-    # Kennzahlen ausgeben
     print(f"Min length:    {int(train_lengths.min().item())}")
     print(f"Median length: {train_lengths.median().item():.1f}")
     print(f"Mean length:   {train_lengths.mean().item():.2f}")
