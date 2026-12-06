@@ -159,7 +159,7 @@ def ex_2_1():
     val_scores, test_scores, histories, models = run(depth=0, lr=0.001, epochs=20, patience=20, test=True)
     
     plot_history(histories)
-    print(f"CNN | validation accuracy: {fmt(val_scores)}")
+    print(f"Linear | validation accuracy: {fmt(val_scores)}")
 
     print(f"Linear | test accuracy: {fmt(test_scores)}")
 
