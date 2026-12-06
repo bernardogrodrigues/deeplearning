@@ -99,6 +99,7 @@ def run(depth=1, width=3, lr=0.001, dropout=0.0, opt="SGD", sched="None",
 
 def sweep(param, values, **fixed):
     """Varia um parâmetro; o resto fica por defeito (ou o que passares em **fixed)."""
+    fixed.pop(param, None) 
     best_value, best_mean = None, -1
     for v in values:
         val_scores = run(**fixed, **{param: v})[0]
@@ -112,7 +113,7 @@ def sweep(param, values, **fixed):
 
 def final(test=True, **cfg):
     _, test_scores, histories, models = run(test=test, **cfg)
-    
+
     print(f"MLP | test accuracy: {fmt(test_scores)}")
     print(f"Test accuracy: {fmt(test_scores)}")
     plot_history(histories)
@@ -288,17 +289,22 @@ if __name__ == "__main__":
     # ex_2_4_weights(n_hidden=15)  # 2.4: show weights of linear and MLP models
     # ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.4: test robustness to shifts
     # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation
-    # compare_params()
-    # ex_2_5_cnn()  # 2.5: train and evaluate CNN
-    #ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.5: test robustness of CNN to shifts
-    #ex_2_5_permutation()  # 2.5: test robustness of
-    CNN_CFG = dict(model_type="cnn", opt="AdamW", lr=0.0005, dropout=0.0, epochs=50, patience=10, gap=False)
-    CNN_CFG = dict(model_type="cnn", opt="AdamW",  dropout=0.0, epochs=50, patience=10, gap=False)
-    BASE = {k: v for k, v in CNN_CFG.items()}      # a mesma config, sem repetir à mão
 
-    #sweep("flip",    [False, True],            **BASE)
-    #sweep("dropout", [0.0, 0.3, 0.5],          **BASE)
-    # sweep("wd",      [0, 0.01, 0.05, 0.1],     **BASE)      # escala certa para AdamW
-    sweep("lr",      [0.0002, 0.0005, 0.001],  **BASE)
-    sweep("gap",     [False, True],            **BASE)
-    sweep("sched",   ["None", "Cosine"],       **{**BASE, "patience": 50})
+    # ---------- config da CNN ----------
+    CNN_CFG = dict(model_type="cnn", opt="AdamW", lr=0.008, sched="Cosine", dropout=0.3, epochs=50, patience=50, gap=True, flip=True)
+
+    BASE = dict(CNN_CFG)
+
+    # ---------- sweeps for CNN ----------
+    # sweep("lr", [0.007, 0.008, 0.009, 0.01], **BASE)
+    # sweep("flip", [False, True], **BASE)
+    # sweep("gap", [False, True], **BASE)
+    # sweep("dropout", [0.0, 0.3, 0.5], **BASE)
+
+    # ---------- final evaluation ----------
+    run(**CNN_CFG)
+
+    compare_params()
+    ex_2_5_cnn()
+    ex_2_5_shift()
+    ex_2_5_permutation()
