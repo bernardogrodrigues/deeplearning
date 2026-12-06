@@ -29,7 +29,6 @@ def build_vocab(train_captions: list[str]) -> tuple[dict[str, int], dict[int, st
 
 def part3_1():
     data = load_coco_dominant10()
-    print(data["train"]["captions"])
     word2idx, idx2word = build_vocab(data["train"]["captions"])
 
     def encode(caption: str) -> list[int]:
@@ -43,26 +42,25 @@ def part3_1():
     train_loader, val_loader, test_loader = caption_loaders(data, batch_size=64, pad_id=0, encode=encode)
 
 
-    # unk_idx = word2idx["<unk>"]
-    # total_val_tokens = 0
-    # unk_val_tokens = 0
+    pad_idx = word2idx["<pad>"]
+    bos_idx = word2idx["<bos>"]
+    eos_idx = word2idx["<eos>"]
+    unk_idx = word2idx["<unk>"]
+    total_val_tokens = 0
+    unk_val_tokens = 0
 
-    # for caption in val_captions:
-    #     content_ids = encode(caption, word2idx)[1:-1]  # ohne <bos> und <eos>
-    #     total_val_tokens += len(content_ids)
-    #     unk_val_tokens += sum(1 for idx in content_ids if idx == unk_idx)
+    total_val_tokens = 0
+    unk_val_tokens = 0
 
-    # unk_fraction = unk_val_tokens / total_val_tokens
-    # print(f"Validation <unk> fraction: {unk_fraction:.4f} ({unk_fraction * 100:.2f}%)")
+    for _, captions in val_loader:
+        # captions hat die Form (batch_size, max_seq_len)
+        # <pad>, <bos> und <eos> ausmaskieren, damit nur echte Wort-Tokens gezählt werden
+        content_mask = (captions != pad_idx) & (captions != bos_idx) & (captions != eos_idx)
+        total_val_tokens += content_mask.sum().item()
+        unk_val_tokens += (captions == unk_idx).sum().item()
 
-    # # Verteilung der Caption-Längen (inkl. <bos> und <eos>)
-    # train_lengths = torch.tensor([len(encode(c)) for c in train_captions], dtype=torch.float32)
-
-    # print(f"Min length:    {int(train_lengths.min().item())}")
-    # print(f"Median length: {train_lengths.median().item():.1f}")
-    # print(f"Mean length:   {train_lengths.mean().item():.2f}")
-    # print(f"95% Quantile:  {torch.quantile(train_lengths, 0.95).item():.1f}")
-    # print(f"Max length:    {int(train_lengths.max().item())}")
+    unk_fraction = unk_val_tokens / total_val_tokens
+    print(f"Unknown fraction: {unk_fraction}")
 
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
