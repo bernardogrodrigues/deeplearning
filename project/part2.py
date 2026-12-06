@@ -64,17 +64,17 @@ def fmt(scores):
 
 
 def run(depth=1, width=3, lr=0.001, dropout=0.0, opt="SGD", sched="None",
-        epochs=20, patience=5, test=False, model_type="MLP"):
+        epochs=20, patience=5, test=False, model_type="MLP", gap=False):
     """Treina nas 3 seeds. Os argumentos são a config por defeito; muda só o que queres variar.
     width: cada camada escondida tem 64*width neurónios."""
     val_scores, test_scores, histories, models = [], [], [], []
     for seed in SEEDS:
         set_seed(seed)
         if model_type == "cnn":
-            model = CNN(dropout=dropout)
+            model = CNN(dropout=dropout, gap=gap).to(get_device())
         else:
             model = MLP([64 * 64 * 3] + [64 * width] * depth + [10],
-                    activation_fn=F.relu, dropout_prob=dropout)
+                    activation_fn=F.relu, dropout_prob=dropout).to(get_device())
         optimizer = getattr(torch.optim, opt)(model.parameters(), lr=lr)
         scheduler = make_scheduler(optimizer, sched, epochs)
         history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
@@ -156,10 +156,14 @@ def compare_params():
 
 # ------------------------------- EXERCISES -------------------------------
 def ex_2_1():
-    _, test_scores, histories, models = run(depth=0, lr=0.001, epochs=20, patience=20, test=True)
-    print(f"Linear | test accuracy: {fmt(test_scores)}")
+    val_scores, test_scores, histories, models = run(depth=0, lr=0.001, epochs=20, patience=20, test=True)
+    
     plot_history(histories)
-    return models[0]          # seed 0, para o show_weights
+    print(f"CNN | validation accuracy: {fmt(val_scores)}")
+
+    print(f"Linear | test accuracy: {fmt(test_scores)}")
+
+    return models[0]          # seed 0, for show_weights
 
 def ex_2_2_opt_sched():
     for opt in ["SGD", "Adam", "AdamW"]:
@@ -219,14 +223,14 @@ def ex_2_4_permutation():
     print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
     plot_history(histories)
 
-CNN_CFG = dict(model_type="cnn", opt='AdamW', lr=0.0005, dropout=0.0, epochs=50, patience=10)
+CNN_CFG = dict(model_type="cnn", opt='AdamW', lr=0.0005, dropout=0.0, epochs=50, patience=10, gap=True)
 
 def ex_2_5_cnn():
     val_scores, test_scores, histories, models = run(**CNN_CFG, test=True)
-    print(f"CNN | test accuracy: {fmt(test_scores)}")
-    plot_history(histories)
+    #plot_history(histories)
 
-    #print(f"validation accuracy: {fmt(val_scores)}")
+    print(f"CNN | validation accuracy: {fmt(val_scores)}")
+    print(f"CNN | test accuracy: {fmt(test_scores)}")
 
     return models
 
@@ -255,12 +259,10 @@ def ex_2_5_permutation():
     plot_history(histories)
 
 
-
-
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
     # data_info()
-    # ex_2_1()
+    ex_2_1()
     # ex_2_2_opt_sched()
     # ex_2_2_epochs_patience()
     # final(epochs=30, patience=9)                           # 2.2: final config for 2.2
@@ -272,7 +274,7 @@ if __name__ == "__main__":
     # ex_2_4_weights(n_hidden=15)  # 2.4: show weights of linear and MLP models
     # ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.4: test robustness to shifts
     # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation
-    #compare_params()
-    # ex_2_5_cnn()  # 2.5: train and evaluate CNN
-    ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.5: test robustness of CNN to shifts
-    ex_2_5_permutation()  # 2.5: test robustness of
+    # compare_params()
+    ex_2_5_cnn()  # 2.5: train and evaluate CNN
+    #ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.5: test robustness of CNN to shifts
+    #ex_2_5_permutation()  # 2.5: test robustness of
