@@ -11,6 +11,13 @@ from models import MLP, CNN
 from utils import predict_all, test_score_fn, plot_history, n_params
 from metrics import accuracy, confusion_matrix, per_class_accuracy
 
+
+# Reproducibility settings
+torch.use_deterministic_algorithms(True)
+
+torch.backends.cudnn.deterministic = True
+torch.backends.cudnn.benchmark = False
+
 SEEDS = [0, 1, 2]
 criterion = nn.NLLLoss()
 
