@@ -3,6 +3,7 @@ from collections import Counter
 import torch
 from data import channel_stats, caption_loaders
 from load_data import CLASSES, load_coco_dominant10
+import matplotlib.pyplot as plt
 
 # Tokenizer 
 def tokenize(text: str) -> list[str]:
@@ -61,6 +62,34 @@ def part3_1():
 
     unk_fraction = unk_val_tokens / total_val_tokens
     print(f"Unknown fraction: {unk_fraction}")
+
+    train_lengths_list = []
+    for _, captions in train_loader:
+        # Pro Zeile (Caption) alle Tokens zählen, die kein <pad> sind
+        batch_lengths = (captions != pad_idx).sum(dim=1)
+        train_lengths_list.append(batch_lengths)
+
+    # Alle Batches zu einem 1D-Float-Tensor zusammenfügen -> das ist train_lengths
+    train_lengths = torch.cat(train_lengths_list).to(torch.float32)
+
+    # Kennzahlen ausgeben
+    print(f"Min length:    {int(train_lengths.min().item())}")
+    print(f"Median length: {train_lengths.median().item():.1f}")
+    print(f"Mean length:   {train_lengths.mean().item():.2f}")
+    print(f"95% Quantile:  {torch.quantile(train_lengths, 0.95).item():.1f}")
+    print(f"Max length:    {int(train_lengths.max().item())}")
+
+    plt.figure(figsize=(7, 4))
+    plt.hist(train_lengths.tolist(), bins=range(int(train_lengths.min()), int(train_lengths.max()) + 2), edgecolor="black")
+    plt.axvline(train_lengths.median().item(), color="red", linestyle="--", label=f"Median ({train_lengths.median().item():.0f})")
+    plt.axvline(torch.quantile(train_lengths, 0.95).item(), color="orange", linestyle="--", label=f"95% Quantil ({torch.quantile(train_lengths, 0.95).item():.0f})")
+    plt.xlabel("Caption length (tokens, incl. <bos> & <eos>)")
+    plt.ylabel("Count")
+    plt.title("Distribution of Training Caption Lengths")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("caption_lengths.png", dpi=150)
+    plt.show()
 
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
