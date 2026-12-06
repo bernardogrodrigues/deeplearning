@@ -64,20 +64,23 @@ def fmt(scores):
 
 
 def run(depth=1, width=3, lr=0.001, dropout=0.0, opt="SGD", sched="None",
-        epochs=20, patience=5, test=False, model_type="MLP", gap=False):
-    """Treina nas 3 seeds. Os argumentos são a config por defeito; muda só o que queres variar.
-    width: cada camada escondida tem 64*width neurónios."""
+        epochs=20, patience=5, test=False, model_type="mlp", gap=False, flip=False, momentum=0.0):
+    tr_loader = (image_loaders(data, batch_size=64, mean=mean, std=std, flip=True)[0]
+                 if flip else train_loader)
     val_scores, test_scores, histories, models = [], [], [], []
     for seed in SEEDS:
         set_seed(seed)
         if model_type == "cnn":
-            model = CNN(dropout=dropout, gap=gap).to(get_device())
+            model = CNN(dropout=dropout, gap=gap)
         else:
             model = MLP([64 * 64 * 3] + [64 * width] * depth + [10],
-                    activation_fn=F.relu, dropout_prob=dropout).to(get_device())
-        optimizer = getattr(torch.optim, opt)(model.parameters(), lr=lr)
+                        activation_fn=F.relu, dropout_prob=dropout)
+        kw = dict(lr=lr)
+        if opt == "SGD":
+            kw["momentum"] = momentum              # só o SGD aceita momentum
+        optimizer = getattr(torch.optim, opt)(model.parameters(), **kw)
         scheduler = make_scheduler(optimizer, sched, epochs)
-        history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
+        history = train(model, optimizer, loss_fn, tr_loader, val_score_fn,
                         epochs=epochs, scheduler=scheduler, patience=patience, verbose=test)
         histories.append(history)
         val_scores.append(max(history["val_score"]))
@@ -102,6 +105,8 @@ def sweep(param, values, **fixed):
 
 def final(test=True, **cfg):
     _, test_scores, histories, models = run(test=test, **cfg)
+    
+    print(f"MLP | test accuracy: {fmt(test_scores)}")
     print(f"Test accuracy: {fmt(test_scores)}")
     plot_history(histories)
     return models  # Return the models from all seeds
@@ -176,6 +181,9 @@ def ex_2_2_epochs_patience():
         print(f"epochs={epochs}")
         sweep("patience", [3, 5, 7, 9, 11, 13, 15, 17, 19], epochs=epochs)
 
+def ex_2_2_final():
+    final(epochs=30, patience=9) 
+
 def ex_2_3_final():
     _, test_scores, histories, models = run(test=True, depth=1, width=3, lr=0.001,
                                             dropout=0, epochs=30, patience=9)
@@ -223,7 +231,6 @@ def ex_2_4_permutation():
     print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
     plot_history(histories)
 
-CNN_CFG = dict(model_type="cnn", opt='AdamW', lr=0.0005, dropout=0.0, epochs=50, patience=10, gap=True)
 
 def ex_2_5_cnn():
     val_scores, test_scores, histories, models = run(**CNN_CFG, test=True)
@@ -262,10 +269,10 @@ def ex_2_5_permutation():
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
     # data_info()
-    ex_2_1()
+    # ex_2_1()
     # ex_2_2_opt_sched()
     # ex_2_2_epochs_patience()
-    # final(epochs=30, patience=9)                           # 2.2: final config for 2.2
+    # ex_2_2_final()                         # 2.2: final config for 2.2
     # sweep("depth", [1, 2, 3, 4, 5], epochs=30, patience=9)  # 2.3: vary depth
     # sweep("width", [2, 3, 4, 5, 6], epochs=30, patience=9)    # 2.3: vary width
     # sweep("lr", [0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5], epochs=30, patience=9)  # 2.3: vary learning rate
@@ -275,6 +282,16 @@ if __name__ == "__main__":
     # ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.4: test robustness to shifts
     # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation
     # compare_params()
-    ex_2_5_cnn()  # 2.5: train and evaluate CNN
+    # ex_2_5_cnn()  # 2.5: train and evaluate CNN
     #ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.5: test robustness of CNN to shifts
     #ex_2_5_permutation()  # 2.5: test robustness of
+    CNN_CFG = dict(model_type="cnn", opt="AdamW", lr=0.0005, dropout=0.0, epochs=50, patience=10, gap=False)
+    CNN_CFG = dict(model_type="cnn", opt="AdamW",  dropout=0.0, epochs=50, patience=10, gap=False)
+    BASE = {k: v for k, v in CNN_CFG.items()}      # a mesma config, sem repetir à mão
+
+    #sweep("flip",    [False, True],            **BASE)
+    #sweep("dropout", [0.0, 0.3, 0.5],          **BASE)
+    # sweep("wd",      [0, 0.01, 0.05, 0.1],     **BASE)      # escala certa para AdamW
+    sweep("lr",      [0.0002, 0.0005, 0.001],  **BASE)
+    sweep("gap",     [False, True],            **BASE)
+    sweep("sched",   ["None", "Cosine"],       **{**BASE, "patience": 50})
