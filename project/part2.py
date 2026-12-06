@@ -219,15 +219,43 @@ def ex_2_4_permutation():
     print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
     plot_history(histories)
 
+CNN_CFG = dict(model_type="cnn", opt='AdamW', lr=0.0005, dropout=0.0, epochs=50, patience=10)
+
 def ex_2_5_cnn():
-    val_scores, test_scores, histories, models = run(model_type="cnn", opt='Adam', test=True,
-                                            lr=0.0005, dropout=0.0, epochs=50, patience=10)
+    val_scores, test_scores, histories, models = run(**CNN_CFG, test=True)
     print(f"CNN | test accuracy: {fmt(test_scores)}")
     plot_history(histories)
 
     #print(f"validation accuracy: {fmt(val_scores)}")
 
     return models
+
+def ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16)):
+    _, _, _, models = run(**CNN_CFG)
+    res = torch.tensor([[float(test_score_fn(m, test_loader, lambda x: shift_images(x, s)))
+                         for s in shifts] for m in models])
+    mean, sd = res.mean(0), res.std(0)
+    for s, m, d in zip(shifts, mean, sd):
+        print(f"shift={s:2d} | {m:.4f} ± {d:.4f}")
+
+    plt.errorbar(shifts, mean, yerr=sd, marker="o", capsize=3)
+    plt.xlabel("Shift (pixels)")
+    plt.ylabel("Test accuracy")
+    plt.savefig("shift_cnn.png", dpi=150, bbox_inches="tight")
+    plt.show()
+
+def ex_2_5_permutation():
+    global TRANSFORM
+    TRANSFORM = lambda x: permute_images(x, PERM)
+    try:
+        _, test_scores, histories, _ = run(**CNN_CFG, test=True)
+    finally:
+        TRANSFORM = None                           # repõe, mesmo que dê erro
+    print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
+    plot_history(histories)
+
+
+
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
@@ -245,4 +273,6 @@ if __name__ == "__main__":
     # ex_2_4_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.4: test robustness to shifts
     # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation
     #compare_params()
-    #ex_2_5_cnn()  # 2.5: train and evaluate CNN
+    # ex_2_5_cnn()  # 2.5: train and evaluate CNN
+    ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16))  # 2.5: test robustness of CNN to shifts
+    ex_2_5_permutation()  # 2.5: test robustness of
