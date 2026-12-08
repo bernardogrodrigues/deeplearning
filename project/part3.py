@@ -188,7 +188,7 @@ def greedy_decode(model: nn.ModuleDict, image: torch.Tensor, bos_idx: int, eos_i
 
 
 # ------------------------------- TRAINING & EVALUATION -------------------------------
-def run_epoch(model: nn.ModuleDict, loader, criterion, pad_idx: int, device, optimizer=None, freeze_encoder: bool = True) -> tuple[float, float]:
+def run_epoch(model: nn.ModuleDict, loader, criterion, pad_idx: int, device, optimizer=None, freeze_encoder: bool = True, idx2word=[]) -> tuple[float, float]:
     is_train = optimizer is not None
     model.train() if is_train else model.eval()
 
@@ -200,13 +200,12 @@ def run_epoch(model: nn.ModuleDict, loader, criterion, pad_idx: int, device, opt
             images, captions = images.to(device), captions.to(device)
 
             # Teacher forcing: shift inputs and targets by one position
-            inputs = captions[:, :-1]
-            targets = captions[:, 1:]
+            inputs = captions[:, :-1].contiguous()
+            targets = captions[:, 1:].contiguous()
 
             logits = captioner_forward(model, images, inputs, freeze_encoder=freeze_encoder)
             loss_sum = criterion(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
             n_tokens = (targets != pad_idx).sum().item()
-
             if is_train:
                 optimizer.zero_grad()
                 (loss_sum / n_tokens).backward()
@@ -296,6 +295,14 @@ def show_test_examples(model: nn.ModuleDict, data: dict, mean, std, word2idx: di
     plt.savefig("test_captions.png", dpi=150)
     plt.show()
 
+def debug_decode(model, data, mean, std, word2idx, idx2word, device, n=5):
+    img_ds = image_datasets(data, mean=mean, std=std)["validation"]
+    bos, eos = word2idx["<bos>"], word2idx["<eos>"]
+    for i in range(n):
+        img, _ = img_ds[i]
+        ids = greedy_decode(model, img.unsqueeze(0).to(device), bos, eos)
+        print(f"  [{i}] {' '.join(idx2word[j] for j in ids)}")
+    model.train()
 
 def part3_2():
     set_seed(0)
@@ -337,7 +344,7 @@ def part3_2():
     history = {"train_loss": [], "val_loss": [], "train_ppl": [], "val_ppl": []}
 
     for epoch in range(1, epochs + 1):
-        tr_loss, tr_ppl = run_epoch(model, train_loader, criterion, pad_idx, device, optimizer, freeze_encoder)
+        tr_loss, tr_ppl = run_epoch(model, train_loader, criterion, pad_idx, device, optimizer, freeze_encoder, idx2word)
         val_loss, val_ppl = run_epoch(model, val_loader, criterion, pad_idx, device, optimizer=None, freeze_encoder=freeze_encoder)
 
         history["train_loss"].append(tr_loss)
@@ -351,12 +358,15 @@ def part3_2():
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             torch.save(model.state_dict(), "best_captioner.pt")
+            
+        debug_decode(model, data, mean, std, word2idx, idx2word, device, n=5)
+        
 
-    # Load best checkpoint for final evaluation
+    # # Load best checkpoint for final evaluation
     model.load_state_dict(torch.load("best_captioner.pt", map_location=device))
     plot_training_curves(history)
 
-    val_bleu = evaluate_bleu4(model, data, "val", mean, std, word2idx, idx2word, device)
+    val_bleu = evaluate_bleu4(model, data, "validation", mean, std, word2idx, idx2word, device)
     test_bleu = evaluate_bleu4(model, data, "test", mean, std, word2idx, idx2word, device)
     print(f"Validation BLEU-4: {val_bleu:.4f}")
     print(f"Test BLEU-4:       {test_bleu:.4f}\n")
