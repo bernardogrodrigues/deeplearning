@@ -105,79 +105,73 @@ def part3_1():
 
 # ------------------------------- PART 3.2: ENCODER & DECODER -------------------------------
 def load_pretrained_encoder(weights_path: str = "pretrained_cnn.pt", freeze: bool = True):
-    # Instantiate the same CNN architecture used in part2.py and load saved weights
     cnn = CNN(dropout=0.3, gap=True)
     cnn.load_state_dict(torch.load(weights_path, map_location="cpu"))
 
-    # Remove the final classification head so the CNN outputs image feature vectors
-    last_name, last_module = list(cnn.named_children())[-1]
-    if isinstance(last_module, nn.Sequential):
-        layers = list(last_module.children())
-        while layers and not isinstance(layers[-1], nn.Linear):
-            layers.pop()
-        if layers and isinstance(layers[-1], nn.Linear):
-            layers.pop()
-        setattr(cnn, last_name, nn.Sequential(*layers) if layers else nn.Identity())
-    else:
-        setattr(cnn, last_name, nn.Identity())
+    # Same ops as CNN.forward, but without fc / log_softmax: conv -> bn -> relu -> pool, then GAP
+    layers = []
+    for conv, bn in zip(cnn.convs, cnn.bns):
+        layers += [conv, bn, nn.ReLU(), nn.MaxPool2d(2)]
+    layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten()]   # (B, 128, 8, 8) -> (B, 128)
+    encoder = nn.Sequential(*layers)
 
-    # Infer output feature dimension with a dummy forward pass
-    cnn.eval()
+    encoder.eval()
     with torch.no_grad():
-        feat_dim = cnn(torch.zeros(1, 3, 64, 64)).shape[1]
+        feat_dim = encoder(torch.zeros(2, 3, 64, 64)).shape[1]   # 128; Batch 2 wegen BatchNorm
 
-    # Freeze encoder weights so only the projection and RNN decoder are trained
     if freeze:
-        for param in cnn.parameters():
+        for param in encoder.parameters():
             param.requires_grad = False
 
-    return cnn, feat_dim
-
+    return encoder, feat_dim
 
 def build_captioner(encoder, feat_dim: int, vocab_size: int, embed_dim: int = 256,
                     hidden_size: int = 256, pad_idx: int = 0, dropout: float = 0.3) -> nn.ModuleDict:
-    # Store all submodules in an nn.ModuleDict (no custom class needed)
     return nn.ModuleDict({
         "encoder": encoder,
+        "feat_norm": nn.LayerNorm(feat_dim),
         "init_h": nn.Linear(feat_dim, hidden_size),
+        "img_proj": nn.Linear(feat_dim, embed_dim),
         "embedding": nn.Embedding(vocab_size, embed_dim, padding_idx=pad_idx),
         "drop": nn.Dropout(dropout),
-        "gru": nn.GRU(embed_dim, hidden_size, batch_first=True),
+        # "gru": nn.GRU(embed_dim * 2, hidden_size, batch_first=True),  # Wort- + Bild-Embedding
+        "gru": nn.GRU(embed_dim, hidden_size, batch_first=True),  # Wort- + Bild-Embedding
         "fc_out": nn.Linear(hidden_size, vocab_size),
     })
 
 
 def captioner_forward(model: nn.ModuleDict, images: torch.Tensor, captions: torch.Tensor, freeze_encoder: bool = True) -> torch.Tensor:
-    # Keep frozen encoder in eval mode so dropout/batchnorm layers do not add noise
     if freeze_encoder:
         model["encoder"].eval()
+        with torch.no_grad():
+            feats = model["encoder"](images)
+    else:
+        feats = model["encoder"](images)
 
-    # Extract image features and project them to the initial GRU hidden state h0
-    img_feats = model["encoder"](images)                               # (B, feat_dim)
-    h0 = torch.tanh(model["init_h"](img_feats)).unsqueeze(0)           # (1, B, hidden_size)
+    feats = model["feat_norm"](feats)                                   # (B, feat_dim)
+    h0 = torch.tanh(model["init_h"](feats)).unsqueeze(0)                # (1, B, hidden)
+    # img_emb = model["img_proj"](feats).unsqueeze(1).expand(-1, captions.size(1), -1)  # (B, T, embed)
 
-    # Embed input tokens and run the GRU decoder
-    embeds = model["drop"](model["embedding"](captions))               # (B, T, embed_dim)
-    outputs, _ = model["gru"](embeds, h0)                              # (B, T, hidden_size)
-    logits = model["fc_out"](model["drop"](outputs))                   # (B, T, vocab_size)
-    return logits
-
+    embeds = model["drop"](model["embedding"](captions))                # (B, T, embed)
+    # outputs, _ = model["gru"](torch.cat([embeds, img_emb], dim=-1), h0) # (B, T, hidden)
+    outputs, _ = model["gru"](embeds, h0) # (B, T, hidden)
+    return model["fc_out"](model["drop"](outputs))                      # (B, T, vocab)
 
 @torch.no_grad()
 def greedy_decode(model: nn.ModuleDict, image: torch.Tensor, bos_idx: int, eos_idx: int, max_len: int = 25) -> list[int]:
-    # Generate a single caption autoregressively using argmax at each step
     model.eval()
-    img_feat = model["encoder"](image)                                 # (1, feat_dim)
-    h = torch.tanh(model["init_h"](img_feat)).unsqueeze(0)             # (1, 1, hidden_size)
+    feats = model["feat_norm"](model["encoder"](image))                 # (1, feat_dim)
+    h = torch.tanh(model["init_h"](feats)).unsqueeze(0)                 # (1, 1, hidden)
+    # img_emb = model["img_proj"](feats).unsqueeze(1)                     # (1, 1, embed)
 
     curr_token = torch.tensor([[bos_idx]], device=image.device)
     generated_ids = []
 
     for _ in range(max_len):
-        embed = model["embedding"](curr_token)                         # (1, 1, embed_dim)
-        out, h = model["gru"](embed, h)                                # (1, 1, hidden_size)
-        logits = model["fc_out"](out[:, -1, :])                        # (1, vocab_size)
-        next_id = logits.argmax(dim=-1).item()
+        embed = model["embedding"](curr_token)                          # (1, 1, embed)
+        # out, h = model["gru"](torch.cat([embed, img_emb], dim=-1), h)   # (1, 1, hidden)
+        out, h = model["gru"](embed, h)   # (1, 1, hidden)
+        next_id = model["fc_out"](out[:, -1, :]).argmax(dim=-1).item()
 
         if next_id == eos_idx:
             break
