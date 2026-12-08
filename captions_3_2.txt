@@ -1,0 +1,31 @@
+Test Image #0:
+  Generated: a cat sitting on a table next to a laptop .
+  Reference: A train is pulled up to a terminal next to an escalator.
+
+Test Image #1:
+  Generated: a cat is laying on a bed with a stuffed animal .
+  Reference: a close up of cat with its eyes partially closed
+
+Test Image #2:
+  Generated: a large elephant standing next to a fence .
+  Reference: A large elephant standing next to a metal fence.
+
+Test Image #3:
+  Generated: a double decker bus driving down a street .
+  Reference: a couple of buses sit parked next to each other
+
+Test Image #4:
+  Generated: a double decker bus driving down a street .
+  Reference: double decker tour bus with open roof rides down the street
+
+Test Image #5:
+  Generated: a baby elephant standing next to a baby elephant .
+  Reference: An adult elephant stands in front of a tree.
+
+Test Image #6:
+  Generated: a bus parked on the side of a road with a bus stop .
+  Reference: The view from a car window shows a motorcycle parked against a tree.
+
+Test Image #7:
+  Generated: a large passenger jet sitting on top of a runway .
+  Reference: A train travels over a tunnel with lights in it.
