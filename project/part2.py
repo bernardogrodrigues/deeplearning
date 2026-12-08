@@ -246,6 +246,7 @@ def ex_2_5_cnn():
 
     print(f"CNN | validation accuracy: {fmt(val_scores)}")
     print(f"CNN | test accuracy: {fmt(test_scores)}")
+    torch.save(models[0].state_dict(), "pretrained_cnn.pt")
 
     return models
 
