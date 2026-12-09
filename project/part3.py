@@ -10,7 +10,7 @@ from load_data import CLASSES, load_coco_dominant10
 
 from train import set_seed, train
 from metrics import bleu4
-from models import CNN
+from models import CNN, MLP
 
 import matplotlib.pyplot as plt
 
@@ -105,15 +105,27 @@ def part3_1():
 
 
 # ------------------------------- PART 3.2: ENCODER & DECODER -------------------------------
-def load_pretrained_encoder(weights_path: str = "pretrained_cnn.pt", freeze: bool = True):
-    cnn = CNN(dropout=0.3, gap=True)
-    cnn.load_state_dict(torch.load(weights_path, map_location="cpu"))
+def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = True):
+    if model_name == "cnn":
+        cnn = CNN(dropout=0.3, gap=True)
+        if use_pretrain:
+            cnn.load_state_dict(torch.load("pretrained_cnn.pt", map_location="cpu"))
 
-    layers = []
-    for conv, bn in zip(cnn.convs, cnn.bns):                # use convs and bns layers from the cnn
-        layers += [conv, bn, nn.ReLU(), nn.MaxPool2d(2)] 
-    layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten()]       # (B, 128, 8, 8) -> (B, 128)
-    encoder = nn.Sequential(*layers)
+        layers = []
+        for conv, bn in zip(cnn.convs, cnn.bns):                # use convs and bns layers from the cnn
+            layers += [conv, bn, nn.ReLU(), nn.MaxPool2d(2)] 
+        layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten()]       # (B, 128, 8, 8) -> (B, 128)
+        encoder = nn.Sequential(*layers)
+    else:
+        mlp = MLP(dropout=0.3, gap=True)
+        if use_pretrain:
+            mlp.load_state_dict(torch.load("pretrained_mlp.pt", map_location="cpu"))
+
+        layers = []
+        for layer in mlp.layers:                
+            layers += [conv, bn, nn.ReLU(), nn.MaxPool2d(2)] 
+        layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten()]       # (B, 128, 8, 8) -> (B, 128)
+        encoder = nn.Sequential(*layers)
 
     encoder.eval()
     with torch.no_grad():
@@ -305,7 +317,7 @@ def part3_2():
     train_loader, val_loader, _ = caption_loaders(
         data, encode=encode, pad_id=pad_idx, batch_size=64, mean=mean, std=std, flip=True)
 
-    encoder, feat_dim = load_pretrained_encoder("pretrained_cnn.pt", freeze=True)
+    encoder, feat_dim = load_pretrained_encoder("cnn", freeze=False)
     model = build_captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx)
 
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
