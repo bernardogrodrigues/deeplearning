@@ -222,7 +222,7 @@ def bleu_score(model, model_data, mean, std, word2idx, idx2word, device, split="
         hypotheses.append([idx2word[j] for j in ids])
     return bleu4(hypotheses, references)
 
-def part3_2():
+def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True):
     set_seed(0)
     device = get_device()
     data = load_coco_dominant10()
@@ -271,7 +271,7 @@ def part3_2():
                 tgt = caps[:, 1:]
                 total += ce(logits.reshape(-1, logits.size(-1)), tgt.reshape(-1)).item()
                 n += (tgt != pad_idx).sum().item()
-            return -total / n                 # higher is better; perplexity = exp(-score)
+            return math.exp(-total / n)                 # higher is better; perplexity = exp(-score)
         return val_score_fn
 
     loss_fn = make_loss_fn(pad_idx)
@@ -285,10 +285,9 @@ def part3_2():
     
     plot_history(history, bleu=True)
 
-    # val_bleu = evaluate_bleu4(model, data, "validation", mean, std, word2idx, idx2word, device)
-    # test_bleu = evaluate_bleu4(model, data, "test", mean, std, word2idx, idx2word, device)
-    # print(f"Validation BLEU-4: {val_bleu:.4f}")
-    # print(f"Test BLEU-4:       {test_bleu:.4f}\n")
+    bleu = bleu_score(model, data, mean, std, word2idx, idx2word, device, split="test")
+
+    print(f"BLEU-4 on test set: {bleu:.4f}")
 
     # Inspect examples to select good and bad cases for the report
     show_test_examples(model, data, mean, std, word2idx, idx2word, device, indices=list(range(16)))
@@ -296,4 +295,5 @@ def part3_2():
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
     part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True)
+    
     
