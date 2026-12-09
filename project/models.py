@@ -42,3 +42,40 @@ class CNN(nn.Module):
             x = F.max_pool2d(F.relu(bn(conv(x))), 2)     # channel size: 64 -> 32 -> 16 -> 8 
         x = x.mean(dim=(2, 3)) if self.gap else x.flatten(1)
         return F.log_softmax(self.fc(self.drop(x)), dim=1)
+
+class Captioner(nn.Module):
+    def __init__(self, encoder, feat_dim, vocab_size, embed_dim=256,
+                 hidden_size=256, pad_idx=0, dropout=0.3, freeze_encoder=True):
+        super().__init__()
+        self.pad_idx = pad_idx
+        self.criterion = nn.CrossEntropyLoss(ignore_index=pad_idx, reduction="sum")
+        
+        self.freeze_encoder = freeze_encoder
+        self.encoder = encoder
+        self.feat_norm = nn.LayerNorm(feat_dim)
+        self.init_h = nn.Linear(feat_dim, hidden_size)
+        self.img_proj = nn.Linear(feat_dim, embed_dim)
+        self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=pad_idx)
+        self.drop = nn.Dropout(dropout)
+        self.gru = nn.GRU(embed_dim * 2, hidden_size, batch_first=True)  # Wort + Bild
+        self.fc_out = nn.Linear(hidden_size, vocab_size)
+
+    def encode_image(self, images):
+        if self.freeze_encoder:
+            self.encoder.eval()              # BatchNorm im eval-Modus halten
+            with torch.no_grad():
+                feats = self.encoder(images)
+        else:
+            feats = self.encoder(images)
+        return self.feat_norm(feats)         # (B, feat_dim)
+
+    def forward(self, images, captions):
+        feats = self.encode_image(images)
+        h0 = torch.tanh(self.init_h(feats)).unsqueeze(0)                          # (1, B, H)
+        img_emb = self.img_proj(feats).unsqueeze(1).expand(-1, captions.size(1), -1)  # (B, T, E)
+        embeds = self.drop(self.embedding(captions))                               # (B, T, E)
+        out, _ = self.gru(torch.cat([embeds, img_emb], dim=-1), h0)                # (B, T, H)
+        return self.fc_out(self.drop(out))                                         # (B, T, V)
+
+
+

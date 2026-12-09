@@ -1,5 +1,4 @@
 import re
-import math
 from collections import Counter
 import torch
 from torch import nn
@@ -8,9 +7,10 @@ import torch.nn.functional as F
 from data import channel_stats, caption_loaders, image_datasets
 from load_data import CLASSES, load_coco_dominant10
 
-from train import set_seed, train
+from train import set_seed, train, get_device
 from metrics import bleu4
-from models import CNN, MLP
+from models import CNN, MLP, Captioner
+from utils import plot_history
 
 import matplotlib.pyplot as plt
 
@@ -105,7 +105,7 @@ def part3_1():
 
 
 # ------------------------------- PART 3.2: ENCODER & DECODER -------------------------------
-def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = True):
+def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = True, width=3, depth=1):
     if model_name == "cnn":
         cnn = CNN(dropout=0.3, gap=True)
         if use_pretrain:
@@ -117,7 +117,8 @@ def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pr
         layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten()]       # (B, 128, 8, 8) -> (B, 128)
         encoder = nn.Sequential(*layers)
     else:
-        mlp = MLP(dropout=0.3, gap=True)
+        mlp = MLP([64 * 64 * 3] + [64 * width] * depth + [10],
+                        activation_fn=F.relu, dropout_prob=0.0)
         if use_pretrain:
             mlp.load_state_dict(torch.load("pretrained_mlp.pt", map_location="cpu"))
 
@@ -137,90 +138,8 @@ def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pr
 
     return encoder, feat_dim
 
-def build_captioner(encoder, feat_dim: int, vocab_size: int, embed_dim: int = 256,
-                    hidden_size: int = 256, pad_idx: int = 0, dropout: float = 0.3) -> nn.ModuleDict:
-    return nn.ModuleDict({
-        "encoder": encoder,
-        "feat_norm": nn.LayerNorm(feat_dim),
-        "init_h": nn.Linear(feat_dim, hidden_size),
-        "img_proj": nn.Linear(feat_dim, embed_dim),
-        "embedding": nn.Embedding(vocab_size, embed_dim, padding_idx=pad_idx),
-        "drop": nn.Dropout(dropout),
-        "gru": nn.GRU(embed_dim, hidden_size, batch_first=True),  # Wort-Embedding
-        "fc_out": nn.Linear(hidden_size, vocab_size),
-    })
 
-
-def captioner_forward(model: nn.ModuleDict, images: torch.Tensor, captions: torch.Tensor, freeze_encoder: bool = True) -> torch.Tensor:
-    if freeze_encoder:
-        model["encoder"].eval()
-        with torch.no_grad():
-            feats = model["encoder"](images)
-    else:
-        feats = model["encoder"](images)
-
-    feats = model["feat_norm"](feats)                                   # (B, feat_dim)
-    h0 = torch.tanh(model["init_h"](feats)).unsqueeze(0)                # (1, B, hidden)
-
-    embeds = model["drop"](model["embedding"](captions))                # (B, T, embed)
-    outputs, _ = model["gru"](embeds, h0) # (B, T, hidden)              # (B, T, hidden)
-    return model["fc_out"](model["drop"](outputs))                      # (B, T, vocab)
-
-@torch.no_grad()
-def greedy_decode(model: nn.ModuleDict, image: torch.Tensor, bos_idx: int, eos_idx: int, max_len: int = 25) -> list[int]:
-    model.eval()
-    feats = model["feat_norm"](model["encoder"](image))                 # (1, feat_dim)
-    h = torch.tanh(model["init_h"](feats)).unsqueeze(0)                 # (1, 1, hidden)
-
-    curr_token = torch.tensor([[bos_idx]], device=image.device)
-    generated_ids = []
- 
-    for _ in range(max_len):
-        embed = model["embedding"](curr_token)                            # (1, 1, embed)
-        out, h = model["gru"](embed, h)                                   # (1, 1, hidden)
-        next_id = model["fc_out"](out[:, -1, :]).argmax(dim=-1).item()
-
-        if next_id == eos_idx:
-            break
-        generated_ids.append(next_id)
-        curr_token = torch.tensor([[next_id]], device=image.device)
-
-    return generated_ids
-
-
-# ------------------------------- TRAINING & EVALUATION -------------------------------
-def run_epoch(model: nn.ModuleDict, loader, criterion, pad_idx: int, device, optimizer=None, freeze_encoder: bool = True, idx2word=[]) -> tuple[float, float]:
-    is_train = optimizer is not None
-    model.train() if is_train else model.eval()
-
-    total_loss = 0.0
-    total_tokens = 0
-
-    with torch.set_grad_enabled(is_train):
-        for images, captions in loader:
-            images, captions = images.to(device), captions.to(device)
-
-            # Teacher forcing: shift inputs and targets by one position
-            inputs = captions[:, :-1].contiguous()
-            targets = captions[:, 1:].contiguous()
-
-            logits = captioner_forward(model, images, inputs, freeze_encoder=freeze_encoder)
-            loss_sum = criterion(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
-            n_tokens = (targets != pad_idx).sum().item()
-            if is_train:
-                optimizer.zero_grad()
-                (loss_sum / n_tokens).backward()
-                optimizer.step()
-
-            total_loss += loss_sum.item()
-            total_tokens += n_tokens
-
-    avg_loss = total_loss / total_tokens
-    perplexity = math.exp(avg_loss)
-    return avg_loss, perplexity
-
-
-def evaluate_bleu4(model: nn.ModuleDict, data: dict, split: str, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device) -> float:
+def evaluate_bleu4(model: nn.Module, data: dict, split: str, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device) -> float:
     # Evaluate once per unique image against all 5 reference captions
     img_ds = image_datasets(data, mean=mean, std=std)[split]
     bos_idx = word2idx["<bos>"]
@@ -231,7 +150,7 @@ def evaluate_bleu4(model: nn.ModuleDict, data: dict, split: str, mean, std, word
 
     for i in range(len(img_ds)):
         img, _ = img_ds[i]
-        pred_ids = greedy_decode(model, img.unsqueeze(0).to(device), bos_idx, eos_idx)
+        pred_ids = greedy_decode(img.unsqueeze(0).to(device), bos_idx, eos_idx)
         pred_tokens = [idx2word[idx] for idx in pred_ids]
         ref_tokens_list = [tokenize(ref) for ref in data[split]["captions"][i]]
 
@@ -240,31 +159,25 @@ def evaluate_bleu4(model: nn.ModuleDict, data: dict, split: str, mean, std, word
 
     return bleu4(candidates, references)
 
+def greedy_decode(self, image, bos_idx, eos_idx, max_len=25):
+    self.eval()
+    feats = self.encode_image(image)                                           # (1, feat_dim)
+    h = torch.tanh(self.init_h(feats)).unsqueeze(0)                            # (1, 1, H)
+    img_emb = self.img_proj(feats).unsqueeze(1)                                # (1, 1, E)
 
-def plot_training_curves(history: dict[str, list[float]]):
-    epochs = range(1, len(history["train_loss"]) + 1)
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    token = torch.tensor([[bos_idx]], device=image.device)
+    generated = []
+    for _ in range(max_len):
+        emb = self.embedding(token)                                            # (1, 1, E)
+        out, h = self.gru(torch.cat([emb, img_emb], dim=-1), h)
+        next_id = self.fc_out(out[:, -1, :]).argmax(dim=-1).item()
+        if next_id == eos_idx:
+            break
+        generated.append(next_id)
+        token = torch.tensor([[next_id]], device=image.device)
+    return generated
 
-    axes[0].plot(epochs, history["train_loss"], label="Train Loss")
-    axes[0].plot(epochs, history["val_score"], label="Val Loss")
-    axes[0].set_xlabel("Epoch")
-    axes[0].set_ylabel("Cross-Entropy Loss")
-    axes[0].set_title("Token-Level Loss")
-    axes[0].legend()
-
-    # axes[1].plot(epochs, history["train_ppl"], label="Train Perplexity")
-    # axes[1].plot(epochs, history["val_ppl"], label="Val Perplexity")
-    # axes[1].set_xlabel("Epoch")
-    # axes[1].set_ylabel("Perplexity")
-    # axes[1].set_title("Token-Level Perplexity")
-    # axes[1].legend()
-
-    plt.tight_layout()
-    plt.savefig("captioner_curves.png", dpi=150)
-    plt.show()
-
-
-def show_test_examples(model: nn.ModuleDict, data: dict, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device, indices=None):
+def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device, indices=None):
     # Plot 8 test images with their generated captions and print ground-truth references
     if indices is None:
         indices = [0, 1, 2, 3, 4, 5, 6, 7]
@@ -296,60 +209,69 @@ def show_test_examples(model: nn.ModuleDict, data: dict, mean, std, word2idx: di
     plt.savefig("test_captions.png", dpi=150)
     plt.show()
 
-def debug_decode(model, data, mean, std, word2idx, idx2word, device, n=5):
-    img_ds = image_datasets(data, mean=mean, std=std)["validation"]
-    bos, eos = word2idx["<bos>"], word2idx["<eos>"]
-    for i in range(n):
-        img, _ = img_ds[i]
-        ids = greedy_decode(model, img.unsqueeze(0).to(device), bos, eos)
-        print(f"  [{i}] {' '.join(idx2word[j] for j in ids)}")
-    model.train()
-
 def part3_2():
     set_seed(0)
-    device = torch.device("cpu")          # oder get_device()
+    device = get_device()
     data = load_coco_dominant10()
     mean, std = channel_stats(data["train"]["images"])
     word2idx, idx2word = build_vocab(data["train"]["captions"])
     encode = make_encoder_fn(word2idx)
+    img_ds = image_datasets(data, mean=mean, std=std)["test"]
     pad_idx = word2idx["<pad>"]
+    bos_idx = word2idx["<bos>"]
+    eos_idx = word2idx["<eos>"]
+    encoder, feat_dim = load_pretrained_encoder("cnn", freeze=False, use_pretrain=False)
+
+
+    model = Captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx).to(device)
 
     train_loader, val_loader, _ = caption_loaders(
         data, encode=encode, pad_id=pad_idx, batch_size=64, mean=mean, std=std, flip=True)
 
-    encoder, feat_dim = load_pretrained_encoder("cnn", freeze=False)
-    model = build_captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx)
 
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
                                   lr=1e-3, weight_decay=1e-4)
 
-    def loss_fn(model, batch):
-        images, captions = batch
-        logits = captioner_forward(model, images, captions[:, :-1])
-        return F.cross_entropy(logits.reshape(-1, logits.size(-1)),
-                               captions[:, 1:].reshape(-1), ignore_index=pad_idx)  # mean über Nicht-Pad-Tokens
+    def make_loss_fn(pad_idx):
+        criterion = nn.CrossEntropyLoss(ignore_index=pad_idx)  # reduction="mean" über Nicht-Pad-Tokens
 
-    sum_criterion = nn.CrossEntropyLoss(ignore_index=pad_idx, reduction="sum")
-    val_hist = {"loss": [], "ppl": []}
+        def loss_fn(model, batch):
+            images, captions = batch
+            logits = model(images, captions[:, :-1])
+            return criterion(logits.reshape(-1, logits.size(-1)), captions[:, 1:].reshape(-1))
 
-    def val_score_fn(model):
-        vl, vp = run_epoch(model, val_loader, sum_criterion, pad_idx, device)  # optimizer=None -> Eval
-        val_hist["loss"].append(vl); val_hist["ppl"].append(vp)
-        debug_decode(model, data, mean, std, word2idx, idx2word, device)       # optional
-        return -vl
+        return loss_fn
+    
+    def make_val_score_fn(model_data, mean, std, word2idx, idx2word, device, split="train"):
+        img_ds = image_datasets(model_data, mean=mean, std=std)[split]
+        bos_idx, eos_idx = word2idx["<bos>"], word2idx["<eos>"]
+        references = [[tokenize(ref) for ref in caps] for caps in model_data[split]["captions"]]
 
-    history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
-                    epochs=20, device=device)
+        def val_score_fn(model):
+            hypotheses = []
+            for i in range(len(img_ds)):
+                img, _ = img_ds[i]
+                ids = greedy_decode(model, img.unsqueeze(0).to(device), bos_idx, eos_idx)
+                hypotheses.append([idx2word[j] for j in ids])
+            return bleu4(hypotheses, references)
+
+        return val_score_fn
+    loss_fn = make_loss_fn(pad_idx)
 
     
-    # # Load best checkpoint for final evaluation
-    # model.load_state_dict(torch.load("best_captioner.pt", map_location=device))
-    plot_training_curves(history)
+    val_score_fn = make_val_score_fn(data, mean, std, word2idx, idx2word, device, split="validation")
 
-    val_bleu = evaluate_bleu4(model, data, "validation", mean, std, word2idx, idx2word, device)
-    test_bleu = evaluate_bleu4(model, data, "test", mean, std, word2idx, idx2word, device)
-    print(f"Validation BLEU-4: {val_bleu:.4f}")
-    print(f"Test BLEU-4:       {test_bleu:.4f}\n")
+
+    history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
+                    epochs=20, device=device, verbose=False)
+
+    
+    plot_history(history)
+
+    # val_bleu = evaluate_bleu4(model, data, "validation", mean, std, word2idx, idx2word, device)
+    # test_bleu = evaluate_bleu4(model, data, "test", mean, std, word2idx, idx2word, device)
+    # print(f"Validation BLEU-4: {val_bleu:.4f}")
+    # print(f"Test BLEU-4:       {test_bleu:.4f}\n")
 
     # Inspect examples to select good and bad cases for the report
     show_test_examples(model, data, mean, std, word2idx, idx2word, device, indices=list(range(16)))
