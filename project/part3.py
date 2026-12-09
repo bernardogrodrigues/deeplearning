@@ -230,6 +230,7 @@ def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=Tr
     
     SEEDS = [0, 1, 2]
     device = get_device()
+    # device = torch.device("cpu")
     data = load_coco_dominant10()
     mean, std = channel_stats(data["train"]["images"])
     word2idx, idx2word = build_vocab(data["train"]["captions"])
@@ -268,16 +269,15 @@ def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=Tr
     loss_fn = make_loss_fn(pad_idx)
     
     val_score_fn = make_val_score_fn(val_loader, pad_idx, device)
-    optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-    val_scores, histories, models = [], [], [], []
+    val_scores, histories, models = [], [], []
 
     for seed in SEEDS:
             set_seed(seed)
             # Modell, Optimizer und Scheduler für jeden Seed frisch initialisieren
             encoder, feat_dim = load_encoder(model_name, freeze=freeze_encoder, use_pretrain=use_pretrain)
             model = Captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx, freeze_encoder=freeze_encoder).to(device)
-
+            optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
             history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
                             epochs=epochs, patience=patience, device=device, verbose=True, scheduler=scheduler)
             histories.append(history)
@@ -313,6 +313,7 @@ def part3_3(epochs=40, patience=5, lr=0.001):
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
-    part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model__name="cnn")
+    # part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="cnn")
+    part3_3(epochs=40, patience=5, lr=0.001)
     
     
