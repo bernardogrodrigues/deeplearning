@@ -209,6 +209,17 @@ def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[s
     plt.savefig("test_captions.png", dpi=150)
     plt.show()
 
+def bleu_score(model, model_data, mean, std, word2idx, idx2word, device, split="train" ):
+    img_ds = image_datasets(model_data, mean=mean, std=std)[split]
+    bos_idx, eos_idx = word2idx["<bos>"], word2idx["<eos>"]
+    references = [[tokenize(ref) for ref in caps] for caps in model_data[split]["captions"]]
+    hypotheses = []
+    for i in range(len(img_ds)):
+        img, _ = img_ds[i]
+        ids = greedy_decode(model, img.unsqueeze(0).to(device), bos_idx, eos_idx)
+        hypotheses.append([idx2word[j] for j in ids])
+    return bleu4(hypotheses, references)
+
 def part3_2():
     set_seed(0)
     device = get_device()
