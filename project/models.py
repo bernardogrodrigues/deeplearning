@@ -57,12 +57,12 @@ class Captioner(nn.Module):
         self.img_proj = nn.Linear(feat_dim, embed_dim)
         self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=pad_idx)
         self.drop = nn.Dropout(dropout)
-        self.gru = nn.GRU(embed_dim * 2, hidden_size, batch_first=True)  # Wort + Bild
+        self.gru = nn.GRU(embed_dim * 2, hidden_size, batch_first=True)
         self.fc_out = nn.Linear(hidden_size, vocab_size)
 
     def encode_image(self, images):
         if self.freeze_encoder:
-            self.encoder.eval()              # BatchNorm im eval-Modus halten
+            self.encoder.eval()             
             with torch.no_grad():
                 feats = self.encoder(images)
         else:

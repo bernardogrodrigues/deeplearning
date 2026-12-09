@@ -10,7 +10,7 @@ from data import channel_stats, caption_loaders, image_datasets
 from load_data import CLASSES, load_coco_dominant10
 
 from train import set_seed, train, get_device
-from metrics import bleu4
+from metrics import bleu4, class_mention_accuracy, distinct_ngrams
 from models import CNN, MLP, Captioner
 from utils import plot_history
 
@@ -124,10 +124,9 @@ def load_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = Tr
         if use_pretrain:
             mlp.load_state_dict(torch.load("pretrained_mlp.pt", map_location="cuda" if torch.cuda.is_available() else "cpu"))
 
-        layers = []
-        for layer in mlp.layers:                
-            layers += [conv, bn, nn.ReLU(), nn.MaxPool2d(2)] 
-        layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten()]       # (B, 128, 8, 8) -> (B, 128)
+        layers = [nn.Flatten()]
+        for layer in mlp.layers[:-1]:                
+            layers += [layer, nn.ReLU()] 
         encoder = nn.Sequential(*layers)
 
     encoder.eval()
@@ -139,27 +138,6 @@ def load_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = Tr
             param.requires_grad = False
 
     return encoder, feat_dim
-
-
-def evaluate_bleu4(model: nn.Module, data: dict, split: str, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device) -> float:
-    # Evaluate once per unique image against all 5 reference captions
-    img_ds = image_datasets(data, mean=mean, std=std)[split]
-    bos_idx = word2idx["<bos>"]
-    eos_idx = word2idx["<eos>"]
-
-    candidates = []
-    references = []
-
-    for i in range(len(img_ds)):
-        img, _ = img_ds[i]
-        pred_ids = greedy_decode(img.unsqueeze(0).to(device), bos_idx, eos_idx)
-        pred_tokens = [idx2word[idx] for idx in pred_ids]
-        ref_tokens_list = [tokenize(ref) for ref in data[split]["captions"][i]]
-
-        candidates.append(pred_tokens)
-        references.append(ref_tokens_list)
-
-    return bleu4(candidates, references)
 
 def greedy_decode(self, image, bos_idx, eos_idx, max_len=25):
     self.eval()
@@ -211,42 +189,53 @@ def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[s
     plt.savefig("test_captions.png", dpi=150)
     plt.show()
 
-def bleu_score(model, model_data, mean, std, word2idx, idx2word, device, split="train" ):
-    img_ds = image_datasets(model_data, mean=mean, std=std)[split]
-    bos_idx, eos_idx = word2idx["<bos>"], word2idx["<eos>"]
-    references = [[tokenize(ref) for ref in caps] for caps in model_data[split]["captions"]]
-    hypotheses = []
-    for i in range(len(img_ds)):
-        img, _ = img_ds[i]
-        ids = greedy_decode(model, img.unsqueeze(0).to(device), bos_idx, eos_idx)
-        hypotheses.append([idx2word[j] for j in ids])
-    return bleu4(hypotheses, references)
+def fmt(values: list[float]) -> str:
+    t = torch.tensor(values, dtype=torch.float32)
+    return f"{t.mean():.4f} ± {t.std():.4f}"
 
-def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True):
-    set_seed(0)
+
+def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="test"):
+    img_ds = image_datasets(data, mean=mean, std=std)[split]
+    bos_idx, eos_idx = word2idx["<bos>"], word2idx["<eos>"]
+    references = [[tokenize(ref) for ref in caps] for caps in data[split]["captions"]]
+    labels = data[split]["labels"]
+
+    # val_score = exp(-val_loss) 
+    val_ppls = [1.0 / s for s in val_scores]
+    bleus, mentions, dist1, dist2 = [], [], [], []
+
+    for m in models:
+        hypotheses = []
+        for i in range(len(img_ds)):
+            img, _ = img_ds[i]
+            ids = greedy_decode(m, img.unsqueeze(0).to(device), bos_idx, eos_idx)
+            hypotheses.append([idx2word[j] for j in ids])
+
+        bleus.append(bleu4(hypotheses, references))
+        mentions.append(class_mention_accuracy(hypotheses, labels))
+        dist1.append(float(distinct_ngrams(hypotheses, 1)))
+        dist2.append(float(distinct_ngrams(hypotheses, 2)))
+
+    return {
+        "val_ppl": val_ppls,
+        "bleu4": bleus,
+        "mention_acc": mentions,
+        "distinct_1": dist1,
+        "distinct_2": dist2,
+    }
+
+def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="mlp"):
+    
+    SEEDS = [0, 1, 2]
     device = get_device()
     data = load_coco_dominant10()
     mean, std = channel_stats(data["train"]["images"])
     word2idx, idx2word = build_vocab(data["train"]["captions"])
     encode = make_encoder_fn(word2idx)
-    img_ds = image_datasets(data, mean=mean, std=std)["test"]
     pad_idx = word2idx["<pad>"]
-    bos_idx = word2idx["<bos>"]
-    eos_idx = word2idx["<eos>"]
-
-
-    encoder, feat_dim = load_encoder("cnn", freeze=freeze_encoder, use_pretrain=use_pretrain)
-
-
-    model = Captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx, freeze_encoder=freeze_encoder).to(device)
 
     train_loader, val_loader, _ = caption_loaders(
         data, encode=encode, pad_id=pad_idx, batch_size=64, mean=mean, std=std, flip=True)
-
-
-    optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
-                                  lr=lr)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     def make_loss_fn(pad_idx):
         criterion = nn.CrossEntropyLoss(ignore_index=pad_idx)  # reduction="mean" über Nicht-Pad-Tokens
@@ -277,23 +266,51 @@ def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=Tr
     loss_fn = make_loss_fn(pad_idx)
     
     val_score_fn = make_val_score_fn(val_loader, pad_idx, device)
+    optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    val_scores, histories, models = [], [], [], []
 
+    for seed in SEEDS:
+            set_seed(seed)
+            # Modell, Optimizer und Scheduler für jeden Seed frisch initialisieren
+            encoder, feat_dim = load_encoder(model_name, freeze=freeze_encoder, use_pretrain=use_pretrain)
+            model = Captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx, freeze_encoder=freeze_encoder).to(device)
 
-    history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
-                    epochs=epochs, patience=patience, device=device, verbose=True, scheduler=scheduler)
+            history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
+                            epochs=epochs, patience=patience, device=device, verbose=True, scheduler=scheduler)
+            histories.append(history)
+            val_scores.append(max(history["val_score"]))
+            models.append(model)
 
-    
-    plot_history(history, bleu=True)
+    metrics = evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="test")
 
-    bleu = bleu_score(model, data, mean, std, word2idx, idx2word, device, split="test")
+    return histories, val_scores, models, metrics
 
-    print(f"BLEU-4 on test set: {bleu:.4f}")
+def part3_3(epochs=40, patience=5, lr=0.001):
+    configs = {
+        "MLP (scratch)":        dict(model_name="mlp", use_pretrain=False, freeze_encoder=False),
+        "CNN (scratch)":        dict(model_name="cnn", use_pretrain=False, freeze_encoder=False),
+        "CNN (frozen pretr.)":  dict(model_name="cnn", use_pretrain=True,  freeze_encoder=True),
+    }
 
-    # Inspect examples to select good and bad cases for the report
-    show_test_examples(model, data, mean, std, word2idx, idx2word, device, indices=list(range(16)))
+    all_results = {}
+    for name, cfg in configs.items():
+        print(f"\n--- {name} ---")
+        histories, _, _, metrics = part3_2(epochs=epochs, patience=patience, lr=lr, **cfg)
+        plot_history(histories, bleu=True) 
+        all_results[name] = metrics
+
+    # table of mean and std of all seeds
+    print("\nModel                 | Val PPL         | Test BLEU-4     | Mention Acc     | Distinct-1")
+    print("-" * 92)
+    for name, m in all_results.items():
+        print(f"{name:21s} | {fmt(m['val_ppl']):15s} | {fmt(m['bleu4']):15s} | "
+              f"{fmt(m['mention_acc']):15s} | {fmt(m['distinct_1'])}")
+
+    return all_results
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
-    part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True)
+    part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model__name="cnn")
     
     
