@@ -1,3 +1,5 @@
+import math
+
 import re
 from collections import Counter
 import torch
@@ -105,11 +107,11 @@ def part3_1():
 
 
 # ------------------------------- PART 3.2: ENCODER & DECODER -------------------------------
-def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = True, width=3, depth=1):
+def load_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = True, width=3, depth=1):
     if model_name == "cnn":
         cnn = CNN(dropout=0.3, gap=True)
         if use_pretrain:
-            cnn.load_state_dict(torch.load("pretrained_cnn.pt", map_location="cpu"))
+            cnn.load_state_dict(torch.load("pretrained_cnn.pt", map_location="cuda" if torch.cuda.is_available() else "cpu"))
 
         layers = []
         for conv, bn in zip(cnn.convs, cnn.bns):                # use convs and bns layers from the cnn
@@ -120,7 +122,7 @@ def load_pretrained_encoder(model_name: str = "cnn", freeze: bool = True, use_pr
         mlp = MLP([64 * 64 * 3] + [64 * width] * depth + [10],
                         activation_fn=F.relu, dropout_prob=0.0)
         if use_pretrain:
-            mlp.load_state_dict(torch.load("pretrained_mlp.pt", map_location="cpu"))
+            mlp.load_state_dict(torch.load("pretrained_mlp.pt", map_location="cuda" if torch.cuda.is_available() else "cpu"))
 
         layers = []
         for layer in mlp.layers:                
@@ -186,8 +188,8 @@ def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[s
     bos_idx = word2idx["<bos>"]
     eos_idx = word2idx["<eos>"]
 
-    mean_t = torch.tensor(mean).view(3, 1, 1)
-    std_t = torch.tensor(std).view(3, 1, 1)
+    mean_t = mean.detach().clone().view(3, 1, 1)
+    std_t = std.detach().clone().view(3, 1, 1)
 
     fig, axes = plt.subplots(2, 4, figsize=(14, 7))
     for ax, idx in zip(axes.flat, indices):
@@ -209,7 +211,7 @@ def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[s
     plt.savefig("test_captions.png", dpi=150)
     plt.show()
 
-def part3_2():
+def part3_2(epochs=20, patience=5, lr=8e-3, freeze_encoder=True, use_pretrain=True):
     set_seed(0)
     device = get_device()
     data = load_coco_dominant10()
@@ -220,17 +222,20 @@ def part3_2():
     pad_idx = word2idx["<pad>"]
     bos_idx = word2idx["<bos>"]
     eos_idx = word2idx["<eos>"]
-    encoder, feat_dim = load_pretrained_encoder("cnn", freeze=False, use_pretrain=False)
 
 
-    model = Captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx).to(device)
+    encoder, feat_dim = load_encoder("cnn", freeze=freeze_encoder, use_pretrain=use_pretrain)
+
+
+    model = Captioner(encoder, feat_dim, len(word2idx), pad_idx=pad_idx, freeze_encoder=freeze_encoder).to(device)
 
     train_loader, val_loader, _ = caption_loaders(
         data, encode=encode, pad_id=pad_idx, batch_size=64, mean=mean, std=std, flip=True)
 
 
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
-                                  lr=1e-3, weight_decay=1e-4)
+                                  lr=lr)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     def make_loss_fn(pad_idx):
         criterion = nn.CrossEntropyLoss(ignore_index=pad_idx)  # reduction="mean" über Nicht-Pad-Tokens
@@ -242,31 +247,32 @@ def part3_2():
 
         return loss_fn
     
-    def make_val_score_fn(model_data, mean, std, word2idx, idx2word, device, split="train"):
-        img_ds = image_datasets(model_data, mean=mean, std=std)[split]
-        bos_idx, eos_idx = word2idx["<bos>"], word2idx["<eos>"]
-        references = [[tokenize(ref) for ref in caps] for caps in model_data[split]["captions"]]
+    def make_val_score_fn(val_loader, pad_idx, device):
+        ce = nn.CrossEntropyLoss(ignore_index=pad_idx, reduction="sum")
 
+        @torch.no_grad()
         def val_score_fn(model):
-            hypotheses = []
-            for i in range(len(img_ds)):
-                img, _ = img_ds[i]
-                ids = greedy_decode(model, img.unsqueeze(0).to(device), bos_idx, eos_idx)
-                hypotheses.append([idx2word[j] for j in ids])
-            return bleu4(hypotheses, references)
-
+            model.eval()
+            total, n = 0.0, 0
+            for images, caps in val_loader:
+                images, caps = images.to(device), caps.to(device)
+                logits = model(images, caps[:, :-1])
+                tgt = caps[:, 1:]
+                total += ce(logits.reshape(-1, logits.size(-1)), tgt.reshape(-1)).item()
+                n += (tgt != pad_idx).sum().item()
+            return -total / n                 # higher is better; perplexity = exp(-score)
         return val_score_fn
-    loss_fn = make_loss_fn(pad_idx)
 
+    loss_fn = make_loss_fn(pad_idx)
     
-    val_score_fn = make_val_score_fn(data, mean, std, word2idx, idx2word, device, split="validation")
+    val_score_fn = make_val_score_fn(val_loader, pad_idx, device)
 
 
     history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
-                    epochs=20, device=device, verbose=False)
+                    epochs=epochs, patience=patience, device=device, verbose=True, scheduler=scheduler)
 
     
-    plot_history(history)
+    plot_history(history, bleu=True)
 
     # val_bleu = evaluate_bleu4(model, data, "validation", mean, std, word2idx, idx2word, device)
     # test_bleu = evaluate_bleu4(model, data, "test", mean, std, word2idx, idx2word, device)
@@ -278,4 +284,5 @@ def part3_2():
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
-    part3_2()
+    part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True)
+    

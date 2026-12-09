@@ -23,7 +23,7 @@ def test_score_fn(model, test_loader, transform=None):
     return accuracy(predicts, labels)
 
 # Plot the training loss and validation score
-def plot_history(histories):
+def plot_history(histories, bleu=False):
     """histories: um dict (uma run) ou uma lista de dicts (várias seeds -> média ± std)."""
     if isinstance(histories, dict):
         histories = [histories]
@@ -47,7 +47,8 @@ def plot_history(histories):
     ax1.set_xlabel("Epoch")
     ax1.set_ylabel("Training loss")
     ax2.set_ylabel("Validation score")
-    ax2.set_ylim(0, 1)
+    if not bleu:
+        ax2.set_ylim(0, 50)
     fig.legend(loc="center right", bbox_to_anchor=(0.9, 0.5))
     if len(histories) > 1:
         plt.title(f"Mean ± std over {len(histories)} seeds")
