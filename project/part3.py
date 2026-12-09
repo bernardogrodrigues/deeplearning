@@ -12,7 +12,7 @@ from load_data import CLASSES, load_coco_dominant10
 from train import set_seed, train, get_device
 from metrics import bleu4, class_mention_accuracy, distinct_ngrams
 from models import CNN, MLP, Captioner
-from utils import plot_history
+from utils import plot_history, n_params
 
 import matplotlib.pyplot as plt
 
@@ -202,7 +202,7 @@ def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, dev
 
     # val_score = exp(-val_loss) 
     val_ppls = [1.0 / s for s in val_scores]
-    bleus, mentions, dist1, dist2 = [], [], [], []
+    bleus, mentions, dist1, dist2, parameters = [], [], [], [], []
 
     for m in models:
         hypotheses = []
@@ -215,6 +215,7 @@ def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, dev
         mentions.append(class_mention_accuracy(hypotheses, labels))
         dist1.append(float(distinct_ngrams(hypotheses, 1)))
         dist2.append(float(distinct_ngrams(hypotheses, 2)))
+        parameters.append(n_params(m))
 
     return {
         "val_ppl": val_ppls,
@@ -222,6 +223,7 @@ def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, dev
         "mention_acc": mentions,
         "distinct_1": dist1,
         "distinct_2": dist2,
+        "parameters": parameters, 
     }
 
 def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="mlp"):
@@ -301,11 +303,11 @@ def part3_3(epochs=40, patience=5, lr=0.001):
         all_results[name] = metrics
 
     # table of mean and std of all seeds
-    print("\nModel                 | Val PPL         | Test BLEU-4     | Mention Acc     | Distinct-1")
+    print("\nModel                 | Val PPL         | Test BLEU-4     | Mention Acc     | Distinct-1       | Parameters")
     print("-" * 92)
     for name, m in all_results.items():
         print(f"{name:21s} | {fmt(m['val_ppl']):15s} | {fmt(m['bleu4']):15s} | "
-              f"{fmt(m['mention_acc']):15s} | {fmt(m['distinct_1'])}")
+              f"{fmt(m['mention_acc']):15s} | {fmt(m['distinct_1']):15s} | {fmt(m['parameters'])}")
 
     return all_results
 
