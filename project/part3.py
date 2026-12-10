@@ -7,7 +7,7 @@ from torch import nn
 import torch.nn.functional as F
 
 from data import channel_stats, caption_loaders, image_datasets
-from load_data import CLASSES, load_coco_dominant10
+from load_data import load_coco_dominant10
 
 from train import set_seed, train, get_device
 from metrics import bleu4, class_mention_accuracy, distinct_ngrams
@@ -27,7 +27,7 @@ def build_vocab(train_captions: list[str]) -> tuple[dict[str, int], dict[int, st
     min_freq = 3
     for image_caption in train_captions:
         for caption in image_caption:
-            counter.update(tokenize(caption)) # counter for every word in train_captions
+            counter.update(tokenize(caption))                           # counter for every word in train_captions
     
     special_tokens = ["<pad>", "<bos>", "<eos>", "<unk>"]
     word2idx = {token: idx for idx, token in enumerate(special_tokens)} # starts word2idx with <pad> : '0' ...
@@ -56,18 +56,15 @@ def part3_1():
     data = load_coco_dominant10()
     word2idx, idx2word = build_vocab(data["train"]["captions"])
     encode = make_encoder_fn(word2idx)
-
-    vocab_size = len(word2idx)
-    print(f"Vocabulary Size: {vocab_size}")
-    train_loader, val_loader, test_loader = caption_loaders(data, batch_size=64, pad_id=0, encode=encode)
-
-
     pad_idx = word2idx["<pad>"]
     bos_idx = word2idx["<bos>"]
     eos_idx = word2idx["<eos>"]
     unk_idx = word2idx["<unk>"]
-    total_val_tokens = 0
-    unk_val_tokens = 0
+
+    vocab_size = len(word2idx)
+    print(f"Vocabulary Size: {vocab_size}")
+    train_loader, val_loader, test_loader = caption_loaders(data, batch_size=64, pad_id=pad_idx, encode=encode)
+
 
     total_val_tokens = 0
     unk_val_tokens = 0
@@ -159,7 +156,7 @@ def greedy_decode(self, image, bos_idx, eos_idx, max_len=25):
     return generated
 
 @torch.no_grad()
-def beam_search_decode(model, image, bos_idx, eos_idx, beam_size=3, max_len=25, length_penalty=0.7):
+def beam_search_decode(model, image, bos_idx, eos_idx, beam_size=3, max_len=25, length_penalty=1.0):
     model.eval()
     feats = model.encode_image(image)
     h0 = torch.tanh(model.init_h(feats)).unsqueeze(0)
@@ -168,7 +165,7 @@ def beam_search_decode(model, image, bos_idx, eos_idx, beam_size=3, max_len=25, 
     def norm_score(lp, n_tokens):
         return lp / (max(n_tokens, 1) ** length_penalty)
 
-    beams = [(0.0, [bos_idx], h0)]          # (log_prob, tokens inkl. <bos>, hidden)
+    beams = [(0.0, [bos_idx], h0)]           # (log_prob, tokens with <bos>, hidden)
     completed = []                           # (normalised score, tokens without <bos>/<eos>)
 
     for _ in range(max_len):
@@ -180,7 +177,7 @@ def beam_search_decode(model, image, bos_idx, eos_idx, beam_size=3, max_len=25, 
             top_lp, top_ids = torch.topk(log_probs, min(beam_size, log_probs.numel()))
             for t_lp, t_id in zip(top_lp.tolist(), top_ids.tolist()):
                 if t_id == eos_idx:
-                    completed.append((norm_score(lp + t_lp, len(seq) - 1), seq[1:]))
+                    completed.append((norm_score(lp + t_lp, len(seq)), seq[1:]))
                 else:
                     candidates.append((lp + t_lp, seq + [t_id], next_h))
 
@@ -200,7 +197,7 @@ def beam_search_decode(model, image, bos_idx, eos_idx, beam_size=3, max_len=25, 
 
     # unfinished beams get added in comlpeted 
     for lp, seq, _ in beams:
-        completed.append((norm_score(lp, len(seq) - 1), seq[1:]))
+        completed.append((norm_score(lp, len(seq)), seq[1:]))
     return max(completed, key=lambda c: c[0])[1]
 
 def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device, indices=None):
@@ -235,9 +232,9 @@ def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[s
     plt.savefig("test_captions.png", dpi=150)
     plt.show()
 
-def fmt(values: list[float]) -> str:
-    t = torch.tensor(values, dtype=torch.float32)
-    return f"{t.mean():.4f} ± {t.std():.4f}"
+def fmt(vals: list[float]) -> str:
+    t = torch.tensor(vals, dtype=torch.float32)
+    return f"{t.mean():.4f} ± {t.std():.4f}" if len(t) > 1 else f"{t.mean():.4f}"
 
 
 def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="test"):
@@ -246,7 +243,6 @@ def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, dev
     references = [[tokenize(ref) for ref in caps] for caps in data[split]["captions"]]
     labels = data[split]["labels"]
 
-    # val_score = exp(-val_loss) 
     val_ppls = [1.0 / s for s in val_scores]
     bleus, mentions, dist1, dist2, parameters = [], [], [], [], []
 
@@ -271,6 +267,27 @@ def evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, dev
         "distinct_2": dist2,
         "parameters": parameters, 
     }
+    
+def plot_ppl_curves(histories, title, path):
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    for s, h in enumerate(histories):                      # eine Linie pro Seed
+        ep = range(1, len(h["train_loss"]) + 1)
+        first = (s == 0)
+        val_loss = [-math.log(v) for v in h["val_score"]]
+        axes[0].plot(ep, h["train_loss"], color="C0", alpha=0.8, label="Train" if first else None)
+        axes[0].plot(ep, val_loss,        color="C1", alpha=0.8, label="Validation" if first else None)
+        axes[1].plot(ep, [math.exp(x) for x in h["train_loss"]], color="C0", alpha=0.8, label="Train" if first else None)
+        axes[1].plot(ep, [1.0 / v for v in h["val_score"]],      color="C1", alpha=0.8, label="Validation" if first else None)
+    axes[0].set_title(f"{title}: token-level loss")
+    axes[0].set_ylabel("Cross-entropy loss")
+    axes[1].set_title(f"{title}: perplexity")
+    axes[1].set_ylabel("Perplexity")
+    for ax in axes:
+        ax.set_xlabel("Epoch")
+        ax.legend()
+    plt.tight_layout()
+    plt.savefig(path, dpi=150)
+    plt.show()
 
 def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="mlp"):
     
@@ -329,12 +346,17 @@ def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=Tr
             histories.append(history)
             val_scores.append(max(history["val_score"]))
             models.append(model)
+            
+    tag = f"{model_name}_pre{use_pretrain}_frz{freeze_encoder}"
+    plot_ppl_curves(histories, tag, f"ppl_curves_{tag}.png")
 
-    metrics = evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="test")
+    metrics_val = evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="validation")
+    metrics_test = evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="test")
 
-    return histories, val_scores, models, metrics
+    return histories, val_scores, models, metrics_val, metrics_test
 
 def part3_3(epochs=40, patience=5, lr=0.001):
+    
     configs = {
         "MLP (scratch)":        dict(model_name="mlp", use_pretrain=False, freeze_encoder=False),
         "CNN (scratch)":        dict(model_name="cnn", use_pretrain=False, freeze_encoder=False),
@@ -344,12 +366,12 @@ def part3_3(epochs=40, patience=5, lr=0.001):
     all_results = {}
     for name, cfg in configs.items():
         print(f"\n--- {name} ---")
-        histories, _, _, metrics = part3_2(epochs=epochs, patience=patience, lr=lr, **cfg)
+        histories, _, _, metrics_val, metrics_test = part3_2(epochs=epochs, patience=patience, lr=lr, **cfg)
         plot_history(histories, bleu=True) 
-        all_results[name] = metrics
+        all_results[name] = metrics_val
 
     # table of mean and std of all seeds
-    print("\nModel                 | Val PPL         | Test BLEU-4     | Mention Acc     | Distinct-1       | Parameters")
+    print("\nModel                 | Val PPL         | Val BLEU-4     | Mention Acc     | Distinct-1       | Parameters")
     print("-" * 92)
     for name, m in all_results.items():
         print(f"{name:21s} | {fmt(m['val_ppl']):15s} | {fmt(m['bleu4']):15s} | "
@@ -357,9 +379,112 @@ def part3_3(epochs=40, patience=5, lr=0.001):
 
     return all_results
 
+
+def evaluate_decoding_strategy(
+    models: list,
+    data: dict,
+    mean,
+    std,
+    word2idx: dict[str, int],
+    idx2word: dict[int, str],
+    device,
+    decode_mode: str = "greedy",
+    beam_size: int = 1,
+    max_len: int = 25,
+    split: str = "test",
+    length_penalty: str = 1.0
+) -> dict[str, list[float]]:
+    
+    # Evaluate one decoding setting across all trained seed models
+    img_ds = image_datasets(data, mean=mean, std=std)[split]
+    bos_idx, eos_idx = word2idx["<bos>"], word2idx["<eos>"]
+    references = [[tokenize(ref) for ref in caps] for caps in data[split]["captions"]]
+
+    bleus, avg_lens, dist1, dist2 = [], [], [], []
+
+    for model in models:
+        model.eval()
+        hypotheses = []
+
+        for i in range(len(img_ds)):
+            img, _ = img_ds[i]
+            inp = img.unsqueeze(0).to(device)
+
+            if decode_mode == "greedy":
+                pred_ids = greedy_decode(model, inp, bos_idx, eos_idx, max_len=max_len)
+            else:
+                pred_ids = beam_search_decode(
+                    model, inp, bos_idx, eos_idx,
+                    beam_size=beam_size, max_len=max_len, length_penalty=length_penalty)
+
+            hypotheses.append([idx2word[idx] for idx in pred_ids])
+
+        bleus.append(float(bleu4(hypotheses, references)))
+        avg_lens.append(sum(len(h) for h in hypotheses) / len(hypotheses))
+        dist1.append(float(distinct_ngrams(hypotheses, 1)))
+        dist2.append(float(distinct_ngrams(hypotheses, 2)))
+
+    return {
+        "bleu4": bleus,
+        "avg_len": avg_lens,
+        "distinct_1": dist1,
+        "distinct_2": dist2,
+    }
+
+
+def part3_4(epochs: int = 40, patience: int = 5, lr: float = 0.001):
+    # compare greedy vs. beam search settings
+    # device = get_device()
+    device = torch.device("cpu")
+    data = load_coco_dominant10()
+    mean, std = channel_stats(data["train"]["images"])
+    word2idx, idx2word = build_vocab(data["train"]["captions"])
+
+    _, _, models, _, _ = part3_2(
+        epochs=epochs, patience=patience, lr=lr,
+        freeze_encoder=False, use_pretrain=False, model_name="cnn")
+        
+
+    def fmt(vals: list[float]) -> str:
+        t = torch.tensor(vals, dtype=torch.float32)
+        return f"{t.mean():.4f} ± {t.std():.4f}" if len(t) > 1 else f"{t.mean():.4f}"
+
+    settings = [
+        ("Greedy",                      dict(decode_mode="greedy")),
+        ("Beam=1 (log-prob)",           dict(decode_mode="beam", beam_size=1, length_penalty=0.0)),
+        ("Beam=3 (log-prob)",           dict(decode_mode="beam", beam_size=3, length_penalty=0.0)),
+        ("Beam=5 (log-prob)",           dict(decode_mode="beam", beam_size=5, length_penalty=0.0)),
+        ("Beam=3 (log-prob/length)",    dict(decode_mode="beam", beam_size=3, length_penalty=1.0)),
+        ("Beam=5 (log-prob/length)",    dict(decode_mode="beam", beam_size=5, length_penalty=1.0)),
+    ]
+    
+    header = (f"{'Decoding Strategy':<26} | {'BLEU-4':<16} | {'Avg Length':<16} | "
+            f"{'Distinct-1':<16} | {'Distinct-2':<16}")
+
+    results = {"validation": {}, "test": {}}
+    for label, cfg in settings:
+        for split in ("validation", "test"):
+            results[split][label] = evaluate_decoding_strategy(
+                models, data, mean, std, word2idx, idx2word, device, split=split, **cfg)
+
+    for split in ("validation", "test"):
+        print(f"\n=== {split.upper()} ===")
+        print(header)
+        print("-" * len(header))
+        for label, res in results[split].items():
+            print(f"{label:<26} | {fmt(res['bleu4']):<16} | {fmt(res['avg_len']):<16} | "
+                f"{fmt(res['distinct_1']):<16} | {fmt(res['distinct_2']):<16}")
+
+    torch.save({"results": results}, "part3_4_results.pt")
+    # Sanity-Check: Beam=1 has to be the same as greedy
+    for split in ("validation", "test"):
+        assert results[split]["Greedy"]["bleu4"] == results[split]["Beam=1 (log-prob)"]["bleu4"], \
+            "Beam=1 not same as greedy"
+    return results
+
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
     # part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="cnn")
-    part3_3(epochs=40, patience=5, lr=0.001)
-    
+    # part3_3(epochs=40, patience=5, lr=0.001)
+    part3_4(epochs=1, patience=5, lr=0.001)
     
