@@ -486,5 +486,5 @@ def part3_4(epochs: int = 40, patience: int = 5, lr: float = 0.001):
 if __name__ == "__main__":
     # part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="cnn")
     # part3_3(epochs=40, patience=5, lr=0.001)
-    part3_4(epochs=1, patience=5, lr=0.001)
+    part3_4(epochs=40, patience=5, lr=0.001)
     
