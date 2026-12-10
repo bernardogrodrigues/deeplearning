@@ -289,7 +289,7 @@ def plot_ppl_curves(histories, title, path):
     plt.savefig(path, dpi=150)
     plt.show()
 
-def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="mlp"):
+def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="mlp", plot_perplexity=False):
     
     SEEDS = [0, 1, 2]
     device = get_device()
@@ -346,9 +346,10 @@ def part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=Tr
             histories.append(history)
             val_scores.append(max(history["val_score"]))
             models.append(model)
-            
-    tag = f"{model_name}_pre{use_pretrain}_frz{freeze_encoder}"
-    plot_ppl_curves(histories, tag, f"ppl_curves_{tag}.png")
+           
+    if plot_perplexity: 
+        tag = f"{model_name}_pre{use_pretrain}_frz{freeze_encoder}"
+        plot_ppl_curves(histories, tag, f"ppl_curves_{tag}.png")
 
     metrics_val = evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="validation")
     metrics_test = evaluate_models(models, val_scores, data, mean, std, word2idx, idx2word, device, split="test")
@@ -484,7 +485,7 @@ def part3_4(epochs: int = 40, patience: int = 5, lr: float = 0.001):
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
-    # part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="cnn")
+    # part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="cnn", plot_perplexity=True)
     # part3_3(epochs=40, patience=5, lr=0.001)
     part3_4(epochs=40, patience=5, lr=0.001)
     
