@@ -139,6 +139,7 @@ def load_encoder(model_name: str = "cnn", freeze: bool = True, use_pretrain = Tr
 
     return encoder, feat_dim
 
+@torch.no_grad()
 def greedy_decode(self, image, bos_idx, eos_idx, max_len=25):
     self.eval()
     feats = self.encode_image(image)                                           # (1, feat_dim)
@@ -156,6 +157,51 @@ def greedy_decode(self, image, bos_idx, eos_idx, max_len=25):
         generated.append(next_id)
         token = torch.tensor([[next_id]], device=image.device)
     return generated
+
+@torch.no_grad()
+def beam_search_decode(model, image, bos_idx, eos_idx, beam_size=3, max_len=25, length_penalty=0.7):
+    model.eval()
+    feats = model.encode_image(image)
+    h0 = torch.tanh(model.init_h(feats)).unsqueeze(0)
+    img_emb = model.img_proj(feats).unsqueeze(1)
+
+    def norm_score(lp, n_tokens):
+        return lp / (max(n_tokens, 1) ** length_penalty)
+
+    beams = [(0.0, [bos_idx], h0)]          # (log_prob, tokens inkl. <bos>, hidden)
+    completed = []                           # (normalised score, tokens without <bos>/<eos>)
+
+    for _ in range(max_len):
+        candidates = []
+        for lp, seq, h in beams:
+            last = torch.tensor([[seq[-1]]], device=image.device)
+            out, next_h = model.gru(torch.cat([model.embedding(last), img_emb], dim=-1), h)
+            log_probs = F.log_softmax(model.fc_out(out[:, -1, :]), dim=-1).squeeze(0)
+            top_lp, top_ids = torch.topk(log_probs, min(beam_size, log_probs.numel()))
+            for t_lp, t_id in zip(top_lp.tolist(), top_ids.tolist()):
+                if t_id == eos_idx:
+                    completed.append((norm_score(lp + t_lp, len(seq) - 1), seq[1:]))
+                else:
+                    candidates.append((lp + t_lp, seq + [t_id], next_h))
+
+        if not candidates: # all beams are finished
+            beams = []     
+            break
+
+        candidates.sort(key=lambda c: c[0], reverse=True)
+        beams = candidates[:beam_size]
+
+        # stop if the best completed is better than the best active
+        if len(completed) >= beam_size:
+            best_done = max(c[0] for c in completed)
+            best_active = norm_score(beams[0][0], len(beams[0][1]) - 1)
+            if best_done >= best_active:
+                break
+
+    # unfinished beams get added in comlpeted 
+    for lp, seq, _ in beams:
+        completed.append((norm_score(lp, len(seq) - 1), seq[1:]))
+    return max(completed, key=lambda c: c[0])[1]
 
 def show_test_examples(model: nn.Module, data: dict, mean, std, word2idx: dict[str, int], idx2word: dict[int, str], device, indices=None):
     # Plot 8 test images with their generated captions and print ground-truth references
