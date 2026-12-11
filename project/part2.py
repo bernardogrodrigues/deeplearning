@@ -162,7 +162,7 @@ def compare_params():
     models = {
         "Linear": MLP([64 * 64 * 3, 10]),
         "MLP":    MLP([64 * 64 * 3, 64 * 3, 10]),
-        "CNN":    CNN(),
+        "CNN":    CNN(gap=True),
     }
     for name, m in models.items():
         print(f"{name:7s} | {n_params(m):>10,d}")
@@ -250,7 +250,7 @@ def ex_2_5_cnn():
 
     return models
 
-def ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 16)):
+def ex_2_5_shift(shifts=(0, 1, 2, 3, 4, 8, 12, 16)):
     _, _, _, models = run(**CNN_CFG)
     res = torch.tensor([[float(test_score_fn(m, test_loader, lambda x: shift_images(x, s)))
                          for s in shifts] for m in models])
@@ -268,7 +268,7 @@ def ex_2_5_permutation():
     global TRANSFORM
     TRANSFORM = lambda x: permute_images(x, PERM)
     try:
-        _, test_scores, histories, _ = run(**CNN_CFG, test=True)
+        _, test_scores, histories, _ = run(**CNN_CFG, test=False)
     finally:
         TRANSFORM = None                           # repõe, mesmo que dê erro
     print(f"Permuted pixels | test accuracy: {fmt(test_scores)}")
@@ -292,7 +292,7 @@ if __name__ == "__main__":
     # ex_2_4_permutation()  # 2.4: test robustness to pixel permutation
 
     # ---------- config da CNN ----------
-    CNN_CFG = dict(model_type="cnn", opt="AdamW", lr=0.008, sched="Cosine", dropout=0.3, epochs=50, patience=50, gap=True, flip=True)
+    CNN_CFG = dict(model_type="cnn", opt="AdamW", lr=0.008, sched="Cosine", dropout=0.3, epochs=100, patience=50, gap=True, flip=True)
 
     BASE = dict(CNN_CFG)
 
@@ -303,9 +303,9 @@ if __name__ == "__main__":
     # sweep("dropout", [0.0, 0.3, 0.5], **BASE)
 
     # ---------- final evaluation ----------
-    run(**CNN_CFG)
+    #run(**CNN_CFG)
 
-    compare_params()
-    ex_2_5_cnn()
+    #compare_params()
+    #ex_2_5_cnn()
     ex_2_5_shift()
-    ex_2_5_permutation()
+    #ex_2_5_permutation()
