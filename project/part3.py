@@ -436,7 +436,7 @@ def evaluate_decoding_strategy(
 def part3_4(epochs: int = 40, patience: int = 5, lr: float = 0.001):
     # compare greedy vs. beam search settings
     # device = get_device()
-    device = torch.device("cpu")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     data = load_coco_dominant10()
     mean, std = channel_stats(data["train"]["images"])
     word2idx, idx2word = build_vocab(data["train"]["captions"])
@@ -485,7 +485,12 @@ def part3_4(epochs: int = 40, patience: int = 5, lr: float = 0.001):
 
 # ------------------------------- RUN SELECTED CONFIGURATION -------------------------------
 if __name__ == "__main__":
-    # part3_2(epochs=40, patience=5, lr=0.01, freeze_encoder=True, use_pretrain=True, model_name="cnn", plot_perplexity=True)
+    # print("part1")
+    # part3_1()
+    # print("part2")
+    # part3_2(epochs=40, patience=5, lr=0.001, freeze_encoder=True, use_pretrain=True, model_name="cnn", plot_perplexity=True)
+    # print("part3")
     # part3_3(epochs=40, patience=5, lr=0.001)
+    print("part4")
     part3_4(epochs=40, patience=5, lr=0.001)
     
